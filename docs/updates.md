@@ -1,5 +1,9 @@
 # FreeHandWork updates · Windows CLI
 
+> Setup checks Python, plus Git and uv for managed installs. If anything is missing, it offers to install
+> the listed packages via WinGet. Type `y` to agree or press Enter to cancel. Without WinGet, install them
+> manually and reopen PowerShell. Windows may request elevation for individual packages.
+
 [Русский](updates.ru.md) · [README](../README.md) · [Architecture](fhw.md)
 
 ```text

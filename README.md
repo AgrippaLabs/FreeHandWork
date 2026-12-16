@@ -33,6 +33,10 @@ second agent. [Design, limits and reproducible checks](docs/fhw.md) · [Uninstal
 
 ## Choose one installation
 
+> Setup checks Python, plus Git and uv for managed installs. If anything is missing, it offers to install
+> the listed packages via WinGet. Type `y` to agree or press Enter to cancel. Without WinGet, install them
+> manually and reopen PowerShell. Windows may request elevation for individual packages.
+
 **Trying FHW?** Start from a ZIP below. **Want updates and rollback?** Skip to the
 [managed Git installation](#updates). Keep the two installations separate.
 

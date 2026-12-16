@@ -1,5 +1,9 @@
 # Windows
 
+> Setup checks Python, plus Git and uv for managed installs. If anything is missing, it offers to install
+> the listed packages via WinGet. Type `y` to agree or press Enter to cancel. Without WinGet, install them
+> manually and reopen PowerShell. Windows may request elevation for individual packages.
+
 [Managed CLI updates and rollback](updates.md) · Separate from the checkout installer below.
 
 Freehand's CLI and web workbench run natively on Windows 10 version 1809 or later and Windows 11. The model's command

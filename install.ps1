@@ -7,11 +7,7 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $venv = Join-Path $root ".venv"
-$launcher = Get-Command py.exe -ErrorAction SilentlyContinue
 $versionProbe = "import sys; print('%d.%d' % sys.version_info[:2])"
-$pythonSource = $null
-$selectedVersion = $null
-$usesLauncher = $false
 
 function Get-PythonVersionOutput {
     param([string]$Executable, [string[]]$Arguments)
@@ -72,25 +68,34 @@ public static class FreeHandEnvironmentBroadcast {
         [IntPtr]0xffff, 0x001A, [UIntPtr]::Zero, "Environment", 0x0002, 5000, [ref]$result)
 }
 
-if ($launcher) {
-    $candidateVersion = Get-PythonVersionOutput -Executable $launcher.Source `
-        -Arguments @("-$PythonVersion", "-c", $versionProbe)
-    if ($candidateVersion -eq $PythonVersion) {
-        $pythonSource = $launcher.Source
-        $selectedVersion = $candidateVersion
-        $usesLauncher = $true
-    }
-}
-
-if (-not $usesLauncher) {
-    $python = Get-Command python.exe -ErrorAction SilentlyContinue
-    if ($python) {
-        $candidateVersion = Get-PythonVersionOutput -Executable $python.Source -Arguments @("-c", $versionProbe)
-        if ($null -ne $candidateVersion) {
-            $pythonSource = $python.Source
+. (Join-Path $root 'scripts\windows\prerequisites.ps1')
+foreach ($attempt in 1, 2) {
+    $launcher = Get-Command py.exe -ErrorAction SilentlyContinue
+    $selectedVersion = $null
+    $usesLauncher = $false
+    if ($launcher) {
+        $candidateVersion = Get-PythonVersionOutput -Executable $launcher.Source `
+            -Arguments @("-$PythonVersion", "-c", $versionProbe)
+        if ($candidateVersion -eq $PythonVersion) {
+            $pythonSource = $launcher.Source
             $selectedVersion = $candidateVersion
+            $usesLauncher = $true
         }
     }
+
+    if (-not $usesLauncher) {
+        $python = Get-Command python.exe -ErrorAction SilentlyContinue
+        if ($python) {
+            $candidateVersion = Get-PythonVersionOutput -Executable $python.Source -Arguments @("-c", $versionProbe)
+            if ($null -ne $candidateVersion) {
+                $pythonSource = $python.Source
+                $selectedVersion = $candidateVersion
+            }
+        }
+    }
+
+    if ($selectedVersion -eq $PythonVersion) { break }
+    if ($attempt -eq 1) { Install-FhwPrerequisites -Packages "Python.Python.$PythonVersion" }
 }
 
 if ($null -eq $selectedVersion) {
