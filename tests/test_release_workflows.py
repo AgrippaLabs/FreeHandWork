@@ -91,7 +91,7 @@ def test_desktop_build_node_requirement_matches_the_toolchain_and_docs():
     assert "docs/windows.md" in (ROOT / "README.md").read_text(encoding="utf-8")
     assert "docs/windows.md" in (ROOT / "README.zh-CN.md").read_text(encoding="utf-8")
     desktop_readme = (ROOT / "desktop" / "README.md").read_text(encoding="utf-8")
-    assert "Windows x64" in desktop_readme and "Freehand-Setup-VERSION.exe" in desktop_readme
+    assert "Windows x64" in desktop_readme and "FreeHandWork-Preview-VERSION.exe" in desktop_readme
     assert "Native Windows: coming soon" not in desktop_readme
 
 
@@ -196,26 +196,21 @@ def test_desktop_publishing_joins_all_platforms_and_never_lets_builders_upload()
     assert "RELEASE_COMMIT: ${{ github.sha }}" in publishing
 
 
-def test_desktop_checks_use_persisted_channel_and_rosetta_architecture():
+def test_desktop_preview_has_no_updater_or_upstream_identity():
     source = (ROOT / "desktop/main.js").read_text()
-    assert 'metadata.freehandUpdateChannel' in source
-    assert 'metadata.freehandMacSigned === true' in source
-    assert 'app.runningUnderARM64Translation ? "arm64" : process.arch' in source
-    assert '"package-type"' in source and 'process.env.APPIMAGE' in source
+    assert 'require("electron-updater")' not in source and 'require("./updates")' not in source
+    assert 'setTimeout(() => checkUpdates()' not in source
     package = json.loads((ROOT / "desktop/package.json").read_text())
-    assert package["freehandUpdateChannel"] == "preview"
-    assert package["freehandMacSigned"] is False
-    assert package["build"]["publish"][0]["channel"] == "latest"
+    assert package["freehandUpdateChannel"] is None and package["build"]["publish"] is None
+    assert package["name"] == "freehandwork-preview" and package["productName"] == "FreeHandWork Preview"
+    assert package["build"]["appId"] == "org.freehandwork.preview"
 
 
 def test_linux_desktop_release_builds_and_collects_rpm_alongside_existing_formats():
     package = json.loads((ROOT / "desktop" / "package.json").read_text())
     assert package["build"]["linux"]["target"] == ["AppImage", "deb", "rpm"]
     assert package["homepage"] == "https://github.com/microsoft/FreeHand"
-    assert package["build"]["linux"]["maintainer"] == "Microsoft Corporation"
-    assert package["build"]["publish"] == [{
-        "provider": "github", "owner": "microsoft", "repo": "FreeHand", "releaseType": "draft", "channel": "latest",
-    }]
+    assert package["build"]["linux"]["maintainer"] == "FreeHandWork maintainers"
 
     source = (WORKFLOWS / "desktop-release.yml").read_text()
     packaging = job(source, "package")

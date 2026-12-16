@@ -11,7 +11,7 @@ const { FileMatcher } = builderRequire("./fileMatcher");
 const config = desktopRequire("./package.json");
 
 assert.ok(config.build.win.target.includes("nsis"));
-assert.equal(config.build.win.artifactName, "Freehand-Setup-${version}.${ext}");
+assert.equal(config.build.win.artifactName, "FreeHandWork-Preview-${version}.${ext}");
 assert.equal(config.build.win.verifyUpdateCodeSignature, false);
 assert.equal(config.build.nsis.oneClick, true);
 assert.equal(config.build.nsis.perMachine, false);

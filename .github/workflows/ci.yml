@@ -108,7 +108,7 @@ jobs:
         working-directory: desktop
         run: |
           $version = (Get-Content package.json | ConvertFrom-Json).version
-          $installer = Join-Path "dist" "Freehand-Setup-$version.exe"
+          $installer = Join-Path "dist" "FreeHandWork-Preview-$version.exe"
           if (-not (Test-Path -LiteralPath $installer)) { throw "Missing NSIS installer: $installer" }
           $cli = Join-Path "dist\win-unpacked\resources\freehand" "freehand.exe"
           if (-not (Test-Path -LiteralPath $cli)) { throw "Missing bundled CLI: $cli" }
