@@ -771,3 +771,16 @@ def test_conpty_close_stops_child_when_job_assignment_is_unavailable(tmp_path, m
         assert f'"{child_pid}"' not in output
     finally:
         console.close()
+
+
+@pytest.mark.parametrize("frozen", [False, True])
+@pytest.mark.parametrize("other", [False, True])
+def test_mcp_command_stays_with_own_installation(tmp_path, monkeypatch, frozen, other):
+    exe = tmp_path / "O'Brien проект" / ("freehand.exe" if frozen else "python.exe")
+    foreign = tmp_path / "other" / "freehand.exe"
+    monkeypatch.setattr(sys, "executable", str(exe))
+    monkeypatch.setattr(sys, "frozen", frozen, raising=False)
+    monkeypatch.setattr(command_shell, "is_windows", lambda: True)
+    monkeypatch.setattr(shutil, "which", lambda name: str(foreign) if other else None)
+    quoted = str(exe).replace("'", "''")
+    assert session.own_command() == f"& '{quoted}'" + ("" if frozen else " -m freehand")

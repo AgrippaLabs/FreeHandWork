@@ -1098,7 +1098,7 @@ def own_command() -> str:
     if found and Path(found).resolve().parent == Path(sys.executable).parent:
         return "freehand"
     if command_shell.is_windows():
-        executable = found or sys.executable
+        executable = sys.executable
         quoted = "'" + executable.replace("'", "''") + "'"
         return "& " + quoted + ("" if getattr(sys, "frozen", False) else " -m freehand")
     if getattr(sys, "frozen", False):
