@@ -11,6 +11,10 @@
 
 [Microsoft FreeHand](https://github.com/microsoft/FreeHand) · Windows: PowerShell · Linux / macOS: Bash
 
+ConPTY 웹 터미널, 유니코드 입력과 Job Objects 기반 프로세스 관리.
+
+> ZIP 또는 관리형 설치 중 하나를 선택하세요. WinGet 설치에 동의하면 `y`, 취소하려면 Enter를 누르세요.
+
 ## 소스에서 설치
 
 Windows 10 (1809+) / 11 · Python 3.12 · PowerShell 5.1 / 7
@@ -40,19 +44,42 @@ Microsoft 공식 배포판이 아닙니다. PyPI의 freehand-ai는 원본 프로
 [설치 및 제거](docs/windows.md) · [설계](docs/fhw.md) · [로컬 검증 (Windows 10)](docs/windows10-validation.md) ·
 [Desktop (Node 22.12+)](desktop/README.md) · [MIT](LICENSE)
 
+## 업데이트와 롤백
+
+Python 3.12 (`py.exe`) · Git · uv · `https://github.com/OWNER/FreeHandWork.git`
+
+검토한 ZIP 폴더에서 `fhw-stable` 브랜치가 있는 신뢰할 수 있는 저장소의 HTTPS 주소를 입력하세요.
+
+```powershell
+$url = Read-Host 'GitHub HTTPS clone URL'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-runtime.ps1 -Source $url -AddToPath
+```
+
+PowerShell을 다시 열고 실행 경로를 확인하세요. 업데이트 확인, 적용, 이전 버전 복구는 각각 실행합니다.
+
+- `Get-Command freehand -All` · `freehand --version`
+- `freehand update --check` · `freehand update` · `freehand update --rollback`
+
+데이터를 유지하고 PATH에서 제거:
+
+- ZIP: `.\uninstall.ps1`
+- `fhw-stable`: `.\install-runtime.ps1 -RemoveFromPath`
+
+[CLI](docs/usage.md) · [Web](docs/web-ui.md) · [Desktop · experimental](desktop/README.md)
+
 ## 로드맵
 
 더 읽기 쉬운 TUI, Windows에 자연스럽게 어울리는 데스크톱 앱, 다른 운영체제에서도 익숙한 작업 흐름.
 
 <a id="support"></a>
 
-## Developers & support
+## 개발자와 후원
 
 **whiteengineer** · <rezidento.666@gmail.com>
 
 **dedengineer** · <wifidead@gmail.com>
 
-If FHW helps you, donations are welcome and entirely optional. Verify the network and address before sending.
+후원은 선택 사항입니다. 송금 전 네트워크와 주소를 확인하세요.
 
 | Asset | Network | Address |
 | --- | --- | --- |

@@ -86,6 +86,9 @@ def test_fork_landing_pages_link_the_banner_install_guide_and_each_other():
         assert all(f"({other.name})" in text for other in pages)
         assert f"({banner})" in text and "(docs/windows.md)" in text
         assert "install.ps1" in text and "freehand login" in text
+        for required in ("WinGet", "install-runtime.ps1", "freehand update --check", "freehand update --rollback",
+                         "uninstall.ps1", "-RemoveFromPath", "fhw-stable", "ConPTY"):
+            assert required in text, (page.name, required)
         for link in re.findall(r"\]\(([^)]+)\)", text):
             if not link.startswith(("https://", "#")):
                 assert (ROOT / link.split("#")[0]).is_file(), (page, link)

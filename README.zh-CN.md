@@ -11,6 +11,10 @@
 
 [Microsoft FreeHand](https://github.com/microsoft/FreeHand) · Windows: PowerShell · Linux / macOS: Bash
 
+网页终端使用 ConPTY，支持 Unicode 输入，并通过 Job Objects 管理进程。
+
+> 请选择普通安装或可更新安装，无需同时安装。若 WinGet 提示安装缺失组件，输入 `y` 同意，按回车取消。
+
 ## 从源码安装
 
 Windows 10 (1809+) / 11 · Python 3.12 · PowerShell 5.1 / 7
@@ -40,19 +44,42 @@ freehand
 [安装与卸载](docs/windows.md) · [架构](docs/fhw.md) · [本地测试 (Windows 10)](docs/windows10-validation.md) ·
 [Desktop (Node 22.12+)](desktop/README.md) · [MIT](LICENSE)
 
+## 更新与回滚
+
+Python 3.12 (`py.exe`) · Git · uv · `https://github.com/OWNER/FreeHandWork.git`
+
+在已检查的 ZIP 解压目录中，输入发布了 `fhw-stable` 分支的可信仓库的 HTTPS 地址。
+
+```powershell
+$url = Read-Host 'GitHub HTTPS clone URL'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-runtime.ps1 -Source $url -AddToPath
+```
+
+重新打开 PowerShell，确认启动器路径。按需分别检查更新、安装更新或回滚到上一个本地版本。
+
+- `Get-Command freehand -All` · `freehand --version`
+- `freehand update --check` · `freehand update` · `freehand update --rollback`
+
+从 PATH 中移除，保留数据:
+
+- ZIP: `.\uninstall.ps1`
+- `fhw-stable`: `.\install-runtime.ps1 -RemoveFromPath`
+
+[CLI](docs/usage.md) · [Web](docs/web-ui.md) · [Desktop · experimental](desktop/README.md)
+
 ## 路线图
 
 更清晰的 TUI，更贴合 Windows 使用习惯的桌面应用，让熟悉的工作方式延伸到更多操作系统。
 
 <a id="support"></a>
 
-## Developers & support
+## 开发者与支持
 
 **whiteengineer** · <rezidento.666@gmail.com>
 
 **dedengineer** · <wifidead@gmail.com>
 
-If FHW helps you, donations are welcome and entirely optional. Verify the network and address before sending.
+捐赠完全自愿。转账前请核对网络和地址。
 
 | Asset | Network | Address |
 | --- | --- | --- |

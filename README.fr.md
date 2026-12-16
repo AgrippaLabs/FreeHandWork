@@ -11,6 +11,10 @@
 
 [Microsoft FreeHand](https://github.com/microsoft/FreeHand) · Windows: PowerShell · Linux / macOS: Bash
 
+Terminal web ConPTY, saisie Unicode et gestion des processus par Job Objects.
+
+> Choisissez le ZIP ou la version gérée. Si WinGet propose les outils manquants, `y` accepte et Entrée annule.
+
 ## Installer depuis les sources
 
 Windows 10 (1809+) / 11 · Python 3.12 · PowerShell 5.1 / 7
@@ -41,6 +45,29 @@ Ce projet est indépendant de Microsoft. Le paquet PyPI freehand-ai installe la 
 [Tests locaux (Windows 10)](docs/windows10-validation.md) ·
 [Desktop (Node 22.12+)](desktop/README.md) · [MIT](LICENSE)
 
+## Mises à jour et retour arrière
+
+Python 3.12 (`py.exe`) · Git · uv · `https://github.com/OWNER/FreeHandWork.git`
+
+Depuis le ZIP vérifié, indiquez l’URL HTTPS d’un dépôt de confiance publiant `fhw-stable`.
+
+```powershell
+$url = Read-Host 'GitHub HTTPS clone URL'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-runtime.ps1 -Source $url -AddToPath
+```
+
+Rouvrez PowerShell. Vérifiez le lanceur avant de rechercher, installer ou annuler une mise à jour.
+
+- `Get-Command freehand -All` · `freehand --version`
+- `freehand update --check` · `freehand update` · `freehand update --rollback`
+
+Retirer du PATH sans effacer les données:
+
+- ZIP: `.\uninstall.ps1`
+- `fhw-stable`: `.\install-runtime.ps1 -RemoveFromPath`
+
+[CLI](docs/usage.md) · [Web](docs/web-ui.md) · [Desktop · experimental](desktop/README.md)
+
 ## Feuille de route
 
 Une TUI plus lisible. Une application de bureau qui trouve sa place sous Windows.
@@ -48,13 +75,13 @@ Les mêmes repères sur davantage de systèmes d’exploitation.
 
 <a id="support"></a>
 
-## Developers & support
+## Équipe et soutien
 
 **whiteengineer** · <rezidento.666@gmail.com>
 
 **dedengineer** · <wifidead@gmail.com>
 
-If FHW helps you, donations are welcome and entirely optional. Verify the network and address before sending.
+Les dons sont facultatifs. Vérifiez le réseau et l’adresse avant tout envoi.
 
 | Asset | Network | Address |
 | --- | --- | --- |

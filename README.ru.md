@@ -84,16 +84,14 @@ freehand
 
 ## Установка с обновлениями
 
-Установите Git, Python 3.12 с `py.exe` и [uv](https://docs.astral.sh/uv/). Скопируйте адрес из **Code → HTTPS**.
-Поддерживается адрес `https://github.com/OWNER/FreeHandWork.git`. Выберите доверенный репозиторий
-с веткой `fhw-stable`. Проверьте установщик перед запуском.
+Из распакованного ZIP запустите проверенный установщик. Укажите HTTPS-адрес доверенного репозитория
+`https://github.com/OWNER/FreeHandWork.git` с опубликованной веткой `fhw-stable` (**Code → HTTPS**).
+Нужны Git, Python 3.12 с `py.exe` и uv. При отсутствии Git не нужно сначала клонировать проект.
 
 ```powershell
 $url = Read-Host 'GitHub HTTPS clone URL'
-git clone --branch fhw-stable $url FreeHandWork
-cd FreeHandWork
 $root = Join-Path $env:LOCALAPPDATA 'FreeHandWork-Runtime'
-.\install-runtime.ps1 -Root $root -Source $url -AddToPath
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-runtime.ps1 -Root $root -Source $url -AddToPath
 & "$root\bin\freehand.cmd" --version
 ```
 
@@ -115,13 +113,18 @@ freehand --version
 Откат не затрагивает данные и доступен после первого обновления. `build unmanaged` означает установку без канала.
 [Восстановление и удаление](docs/updates.ru.md) · [Windows](docs/windows.ru.md) · [English](docs/windows.md)
 
+## Удаление из PATH
+
+В исходной папке выполните `.\uninstall.ps1` для обычной установки или
+`.\install-runtime.ps1 -RemoveFromPath` для управляемой. Данные сессий сохраняются.
+
 ## Документация
 
 [CLI](docs/usage.md) · [Настройки](docs/config.md) · [Web](docs/web-ui.md) · [ACP](docs/acp.md) ·
 [Сборка Desktop](desktop/README.md) (Node 22.12+) · [Помощь](SUPPORT.md) · [Участие](CONTRIBUTING.md)
 
 Независимый проект сообщества, а не официальный выпуск Microsoft. Основа —
-[Microsoft FreeHand](https://github.com/microsoft/FreeHand/tree/31462c9).
+[Microsoft FreeHand](https://github.com/microsoft/FreeHand/tree/f0e2395).
 Имена пакета и CLI сохранены для совместимости.
 [Лицензия MIT](LICENSE) · [Компоненты](THIRD_PARTY_NOTICES.md) · [Безопасность](SECURITY.md)
 

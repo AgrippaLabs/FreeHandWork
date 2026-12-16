@@ -11,6 +11,10 @@
 
 [Microsoft FreeHand](https://github.com/microsoft/FreeHand) · Windows: PowerShell · Linux / macOS: Bash
 
+ConPTY para la terminal web, texto Unicode y control de procesos con Job Objects.
+
+> Elige ZIP o instalación con actualizaciones, no ambas. WinGet ofrece instalar lo que falta: `y` acepta, Enter cancela.
+
 ## Instalar desde el código fuente
 
 Windows 10 (1809+) / 11 · Python 3.12 · PowerShell 5.1 / 7
@@ -41,6 +45,29 @@ No es una distribución oficial de Microsoft. El paquete freehand-ai de PyPI ins
 [Pruebas locales (Windows 10)](docs/windows10-validation.md) ·
 [Desktop (Node 22.12+)](desktop/README.md) · [MIT](LICENSE)
 
+## Actualizaciones y reversión
+
+Python 3.12 (`py.exe`) · Git · uv · `https://github.com/OWNER/FreeHandWork.git`
+
+Desde el ZIP revisado, usa la URL HTTPS de un repositorio de confianza con rama `fhw-stable`.
+
+```powershell
+$url = Read-Host 'GitHub HTTPS clone URL'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-runtime.ps1 -Source $url -AddToPath
+```
+
+Abre otra consola. Comprueba el lanzador antes de consultar, instalar o revertir una versión.
+
+- `Get-Command freehand -All` · `freehand --version`
+- `freehand update --check` · `freehand update` · `freehand update --rollback`
+
+Quitar del PATH sin borrar los datos:
+
+- ZIP: `.\uninstall.ps1`
+- `fhw-stable`: `.\install-runtime.ps1 -RemoveFromPath`
+
+[CLI](docs/usage.md) · [Web](docs/web-ui.md) · [Desktop · experimental](desktop/README.md)
+
 ## Hoja de ruta
 
 Una TUI más clara. Una aplicación de escritorio que se sienta nativa en Windows.
@@ -48,13 +75,13 @@ La misma forma de trabajar en más sistemas operativos.
 
 <a id="support"></a>
 
-## Developers & support
+## Desarrolladores y apoyo
 
 **whiteengineer** · <rezidento.666@gmail.com>
 
 **dedengineer** · <wifidead@gmail.com>
 
-If FHW helps you, donations are welcome and entirely optional. Verify the network and address before sending.
+Las donaciones son opcionales. Verifica la red y la dirección antes de enviar.
 
 | Asset | Network | Address |
 | --- | --- | --- |

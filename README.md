@@ -87,16 +87,14 @@ Inside FreeHand, `!$PSVersionTable.PSVersion` checks the shell used for commands
 
 ## Install with updates
 
-Install Git, Python 3.12 with `py.exe` and [uv](https://docs.astral.sh/uv/). Copy the URL from **Code → HTTPS**.
-Use a trusted `https://github.com/OWNER/FreeHandWork.git` repository with a published `fhw-stable` branch.
-Review the installer before running it.
+Run the reviewed installer from the extracted ZIP. Paste the trusted repository URL from **Code → HTTPS**:
+`https://github.com/OWNER/FreeHandWork.git` with a published `fhw-stable` branch.
+Requires Git, Python 3.12 with `py.exe` and uv. You do not need Git beforehand to download the ZIP.
 
 ```powershell
 $url = Read-Host 'GitHub HTTPS clone URL'
-git clone --branch fhw-stable $url FreeHandWork
-cd FreeHandWork
 $root = Join-Path $env:LOCALAPPDATA 'FreeHandWork-Runtime'
-.\install-runtime.ps1 -Root $root -Source $url -AddToPath
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-runtime.ps1 -Root $root -Source $url -AddToPath
 & "$root\bin\freehand.cmd" --version
 ```
 
@@ -118,6 +116,11 @@ Updates follow `fhw-stable`, not `main`, PyPI or GitHub Releases. Each build has
 Rollback requires a previous build and does not restore user data. `build unmanaged` means there is no channel.
 [Recovery & removal](docs/updates.md) · [Windows guide](docs/windows.md)
 
+## Remove from PATH
+
+From the original folder run `.\uninstall.ps1` for the checkout or `.\install-runtime.ps1 -RemoveFromPath`
+for managed installs. Session data is retained.
+
 ## Documentation
 
 [CLI](docs/usage.md) · [Providers and settings](docs/config.md) · [Web](docs/web-ui.md) · [ACP](docs/acp.md) ·
@@ -125,7 +128,7 @@ Rollback requires a previous build and does not restore user data. `build unmana
 
 ## Origin and license
 
-Independent fork of [Microsoft FreeHand](https://github.com/microsoft/FreeHand/tree/31462c9), not affiliated with or
+Independent fork of [Microsoft FreeHand](https://github.com/microsoft/FreeHand/tree/f0e2395), not affiliated with or
 endorsed by Microsoft. The CLI and package retain upstream names for compatibility. The upstream
 [v0.1.5 preview](https://github.com/microsoft/FreeHand/releases/tag/v0.1.5) is not a release of this fork.
 [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Reporting security issues](SECURITY.md)

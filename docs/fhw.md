@@ -2,7 +2,7 @@
 
 [English](../README.md) · [Русский](../README.ru.md) · [Windows](windows.md) · [Local results](windows10-validation.md)
 
-FHW is an independent source fork of [Microsoft FreeHand](https://github.com/microsoft/FreeHand/tree/31462c9).
+FHW is an independent source fork of [Microsoft FreeHand](https://github.com/microsoft/FreeHand/tree/f0e2395).
 The Windows integration is in the same Python codebase. There is no additional agent, proxy or shell translator.
 Use `git rev-parse HEAD` for a checkout. [Managed builds](updates.md) show the commit in `freehand --version`.
 
@@ -55,8 +55,8 @@ Compare only the relevant commits against the upstream base; the fork landing pa
 
 ## Distribution boundary
 
-The source keeps the upstream `freehand-ai` package name, `freehand` command and Desktop application ID. Desktop
-update metadata still references Microsoft, not FHW. A local [Desktop build](../desktop/README.md) is for evaluation,
-not a separate update channel. Do not install it over an existing FreeHand desktop installation. Publish neither a
-wheel under the upstream name nor a branded Desktop installer without separate package identity and update handling.
-No hosted checks, signed binaries or performance claims are implied by the local validation report.
+The fork retains `freehand-ai` and `freehand` for compatibility. On Linux or macOS use `sh install.sh` from
+this checkout. Repeat from a newer reviewed checkout to upgrade. It does not follow a remote by default.
+The [Desktop preview](../desktop/README.md) has a distinct application ID. Desktop update checks are disabled.
+Only the managed Windows CLI uses `fhw-stable`. Do not publish wheels under the upstream package name or
+redistribute experimental Desktop builds. Local validation is not hosted CI or a signing guarantee.
