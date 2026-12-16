@@ -7,9 +7,10 @@ import subprocess
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-pytestmark = pytest.mark.skipif(os.name != 'nt', reason='Windows installers')
+pytestmark = pytest.mark.windows
 
 
+@pytest.mark.skipif(os.name != 'nt', reason='Windows installers')
 @pytest.mark.parametrize('shell', ['powershell.exe', 'pwsh.exe'])
 @pytest.mark.parametrize('managed', [False, True])
 @pytest.mark.parametrize('answer', ['unavailable', '', 'no', 'yes', 'failed'])

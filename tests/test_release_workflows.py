@@ -243,3 +243,9 @@ def test_upstream_publication_and_live_calls_are_not_enabled_on_forks():
     desktop = (WORKFLOWS / "desktop-release.yml").read_text()
     assert f"if: inputs.publish && {upstream}" in job(desktop, "publish")
     assert f"if: {upstream}" in job((WORKFLOWS / "nightly-live.yml").read_text(), "smoke")
+
+
+def test_prerequisite_tests_are_in_the_native_windows_suite():
+    source = (ROOT / "tests/test_installer_prerequisites.py").read_text(encoding="utf-8")
+    assert "pytestmark = pytest.mark.windows" in source.splitlines()
+    assert "pytest -q --suite=windows" in (WORKFLOWS / "ci.yml").read_text()
