@@ -12,6 +12,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 authors = [{ name = "Microsoft Corporation" }]
+maintainers = [{ name = "whiteengineer" }, { name = "dedengineer" }]
 keywords = ["agent", "coding-agent", "llm", "cli", "chatgpt", "openai", "anthropic", "claude"]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -35,8 +36,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/microsoft/FreeHand"
-Issues = "https://github.com/microsoft/FreeHand/issues"
+Upstream = "https://github.com/microsoft/FreeHand"
 
 [project.scripts]
 freehand = "freehand.cli:main"

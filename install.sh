@@ -1,13 +1,16 @@
 #!/bin/sh
-# Install Freehand with uv, which also provides the Python it runs on; nothing else needs to be installed first.
-#
-#   curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh
-#
-# Freehand is built from its source on GitHub; it is not published on PyPI yet. FREEHAND_INSTALL_SPEC picks something
-# else to install, for example a local checkout. Run it again, or `freehand update`, to upgrade.
+# From a reviewed FreeHandWork checkout: sh install.sh
+# Repeat from a newer checkout to upgrade. This is not the managed Windows channel.
 set -eu
 
-spec="${FREEHAND_INSTALL_SPEC:-git+https://github.com/microsoft/FreeHand}"
+spec="${FREEHAND_INSTALL_SPEC:-}"
+if [ -z "$spec" ]; then
+    spec=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
+    if [ ! -f "$spec/src/freehand/fhw.py" ]; then
+        echo "Run sh install.sh from a FreeHandWork checkout." >&2
+        exit 1
+    fi
+fi
 caller_path="$PATH"     # the PATH of the shell that ran this, which is where `freehand` is typed next
 
 if ! command -v uv >/dev/null 2>&1; then
@@ -28,7 +31,7 @@ uv tool install --upgrade --python 3.12 "$spec"     # warns, with the fix, if th
 
 bin_dir="$(uv tool dir --bin 2>/dev/null || echo "$HOME/.local/bin")"
 echo
-echo "Freehand is installed. Next:"
+echo "FreeHandWork is installed. Next:"
 case ":$caller_path:" in
     *":$bin_dir:"*) ;;
     *)
