@@ -13,10 +13,11 @@ import time
 from typing import Any, Callable
 
 try:
-    from . import auth
+    from . import auth, pylaunch
     from . import shell as _shell
 except ImportError:
     import auth
+    import pylaunch
     import shell as _shell
 
 IDLE_SECONDS = 60
@@ -100,9 +101,11 @@ class Bridge:
                 env.pop(key)
         python = env.get("FREEHAND_COPILOT_PYTHON") or sys.executable
         try:
-            proc = subprocess.Popen([python, "-u", "-m", "freehand.copilot_bridge"],
+            proc = subprocess.Popen(pylaunch.module_command("freehand.copilot_bridge", python=python),
                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                    text=True, encoding="utf-8", env=env, **_shell.process_group_kwargs())
+                                    text=True, encoding="utf-8",
+                                    env={**pylaunch.child_env(env), "PYTHONUNBUFFERED": "1"},
+                                    **_shell.process_group_kwargs())
         except OSError:
             raise CopilotError("Could not start the Copilot SDK adapter. " + INSTALL) from None
         self.process = proc
