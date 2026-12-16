@@ -40,6 +40,10 @@ Microsoft 공식 배포판이 아닙니다. PyPI의 freehand-ai는 원본 프로
 [설치 및 제거](docs/windows.md) · [설계](docs/fhw.md) · [로컬 검증 (Windows 10)](docs/windows10-validation.md) ·
 [Desktop (Node 22.12+)](desktop/README.md) · [MIT](LICENSE)
 
+## 로드맵
+
+더 읽기 쉬운 TUI, Windows에 자연스럽게 어울리는 데스크톱 앱, 다른 운영체제에서도 익숙한 작업 흐름.
+
 <a id="support"></a>
 
 ## Developers & support

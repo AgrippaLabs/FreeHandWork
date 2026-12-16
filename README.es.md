@@ -41,6 +41,11 @@ No es una distribución oficial de Microsoft. El paquete freehand-ai de PyPI ins
 [Pruebas locales (Windows 10)](docs/windows10-validation.md) ·
 [Desktop (Node 22.12+)](desktop/README.md) · [MIT](LICENSE)
 
+## Hoja de ruta
+
+Una TUI más clara. Una aplicación de escritorio que se sienta nativa en Windows.
+La misma forma de trabajar en más sistemas operativos.
+
 <a id="support"></a>
 
 ## Developers & support

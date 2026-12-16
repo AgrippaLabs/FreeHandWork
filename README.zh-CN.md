@@ -40,6 +40,10 @@ freehand
 [安装与卸载](docs/windows.md) · [架构](docs/fhw.md) · [本地测试 (Windows 10)](docs/windows10-validation.md) ·
 [Desktop (Node 22.12+)](desktop/README.md) · [MIT](LICENSE)
 
+## 路线图
+
+更清晰的 TUI，更贴合 Windows 使用习惯的桌面应用，让熟悉的工作方式延伸到更多操作系统。
+
 <a id="support"></a>
 
 ## Developers & support

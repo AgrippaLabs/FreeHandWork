@@ -40,6 +40,10 @@ Microsoft の公式版ではありません。PyPI の freehand-ai は元のプ�
 [導入と削除](docs/windows.md) · [設計](docs/fhw.md) · [ローカル検証 (Windows 10)](docs/windows10-validation.md) ·
 [Desktop (Node 22.12+)](desktop/README.md) · [MIT](LICENSE)
 
+## ロードマップ
+
+より見やすい TUI。Windows になじむデスクトップアプリ。使い慣れた作業スタイルを、ほかの OS にも。
+
 <a id="support"></a>
 
 ## Developers & support

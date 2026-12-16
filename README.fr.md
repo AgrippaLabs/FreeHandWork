@@ -41,6 +41,11 @@ Ce projet est indépendant de Microsoft. Le paquet PyPI freehand-ai installe la 
 [Tests locaux (Windows 10)](docs/windows10-validation.md) ·
 [Desktop (Node 22.12+)](desktop/README.md) · [MIT](LICENSE)
 
+## Feuille de route
+
+Une TUI plus lisible. Une application de bureau qui trouve sa place sous Windows.
+Les mêmes repères sur davantage de systèmes d’exploitation.
+
 <a id="support"></a>
 
 ## Developers & support

@@ -130,6 +130,10 @@ endorsed by Microsoft. The CLI and package retain upstream names for compatibili
 [v0.1.5 preview](https://github.com/microsoft/FreeHand/releases/tag/v0.1.5) is not a release of this fork.
 [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Reporting security issues](SECURITY.md)
 
+## Roadmap
+
+A clearer TUI. A Desktop app that feels at home on Windows. The same familiar workflow on more operating systems.
+
 <a id="support"></a>
 
 ## Developers & support
