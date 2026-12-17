@@ -57,14 +57,14 @@ def test_cli_rapid_interrupt_during_running_command_stays_clean(tmp_path, isolat
     assert "Recovered cleanly." in drv.out and "Traceback" not in drv.out
 
 
-def test_windows_shows_friendly_wsl2_guidance_instead_of_crashing(monkeypatch, capsys):
+def test_windows_reaches_native_interactive_cli_without_wsl(monkeypatch, capsys):
     import sys
     from freehand import cli
 
     monkeypatch.setattr(sys, "platform", "win32")
-    rc = cli.main([])
-    err = capsys.readouterr().err
-    assert rc == 2 and "WSL2" in err and "wsl --install" in err
+    monkeypatch.setattr(cli, "run_interactive", lambda cwd, args, overrides: 73)
+    assert cli.main([]) == 73
+    assert "wsl --install" not in capsys.readouterr().err
     # --version still works cleanly on win32
     with pytest.raises(SystemExit) as exc:
         cli.main(["--version"])

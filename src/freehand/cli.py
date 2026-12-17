@@ -892,8 +892,13 @@ def cmd_mcp(args: argparse.Namespace) -> int:
         return mcp.serve_daemon(args.server, spec)
     try:
         if action == "call":
-            text = sys.stdin.buffer.read().decode("utf-8") if args.arguments == "-" else args.arguments
+            text = args.arguments
             try:
+                if text == "-":
+                    stream = getattr(sys.stdin, "buffer", sys.stdin)
+                    text = stream.read()
+                    if isinstance(text, bytes):
+                        text = text.decode("utf-8")
                 arguments = json.loads(text or "{}")
             except ValueError as exc:
                 print(f"The arguments are not valid JSON ({exc}).", file=sys.stderr)

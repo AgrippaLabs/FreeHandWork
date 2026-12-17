@@ -84,6 +84,7 @@ COMMAND_GROUPS = [
 ]
 COMMANDS = {name: about for _, group in COMMAND_GROUPS for name, about in group.items()}
 NEEDS_ARG = {"/rename"}
+SCROLLBACK_LINES = 5000
 # the words other coding agents use for these, so that habit does not end in "no command"; not in the menu
 ALIASES = {"/exit": "/quit", "/clear": "/new", "/branch": "/fork"}
 GATEWAY_DOC = "https://github.com/microsoft/FreeHand/blob/main/docs/gateway.md"
@@ -1766,6 +1767,11 @@ class Interactive:
                 self.pt_output.show_cursor()
                 self.pt_output.quit_alternate_screen()
                 self.pt_output.flush()
+                if not command_shell.is_windows():
+                    # POSIX loses the entire conversation when leaving the alternate screen.
+                    for line in self.log.lines[-SCROLLBACK_LINES:]:
+                        sys.stdout.write(tui.MARKS.sub("", line.rsplit("\r", 1)[-1]) + "\x1b[0m\n")
+                    sys.stdout.flush()
                 Console(highlight=False).print(Text(self.goodbye(), style="dim"), soft_wrap=True)
 
     def goodbye(self) -> str:

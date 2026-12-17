@@ -78,7 +78,7 @@ def test_timeout_cleans_up_lock_and_recovers_on_next_checkpoint(tmp_path, monkey
     work, snaps = _setup(tmp_path)
     assert snaps.checkpoint("initial")
 
-    real_run = subprocess.run
+    real_run = snapshots.command_shell.run_program
     timed_out = {"done": False}
 
     def flaky_run(cmd, *args, **kwargs):
@@ -88,7 +88,7 @@ def test_timeout_cleans_up_lock_and_recovers_on_next_checkpoint(tmp_path, monkey
             raise subprocess.TimeoutExpired(cmd, snapshots.TIMEOUT_S)
         return real_run(cmd, *args, **kwargs)
 
-    monkeypatch.setattr(snapshots.subprocess, "run", flaky_run)
+    monkeypatch.setattr(snapshots.command_shell, "run_program", flaky_run)
     (work / "a.txt").write_text("v2\n")
     assert snaps.checkpoint("timed out") is None
     assert snaps.disabled and "until the next checkpoint succeeds" in snaps.disabled
@@ -108,7 +108,7 @@ def test_repeated_timeouts_disable_snapshots_permanently(tmp_path, monkeypatch):
     assert snaps.checkpoint("initial")
 
     calls = {"count": 0}
-    real_run = subprocess.run
+    real_run = snapshots.command_shell.run_program
 
     def always_timeout(cmd, *args, **kwargs):
         if "add" in cmd:
@@ -116,7 +116,7 @@ def test_repeated_timeouts_disable_snapshots_permanently(tmp_path, monkeypatch):
             raise subprocess.TimeoutExpired(cmd, snapshots.TIMEOUT_S)
         return real_run(cmd, *args, **kwargs)
 
-    monkeypatch.setattr(snapshots.subprocess, "run", always_timeout)
+    monkeypatch.setattr(snapshots.command_shell, "run_program", always_timeout)
     assert snaps.checkpoint("slow 1") is None
     assert snaps.disabled and "until the next checkpoint succeeds" in snaps.disabled
     assert snaps.checkpoint("slow 2") is None

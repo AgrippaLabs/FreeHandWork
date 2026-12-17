@@ -35,6 +35,7 @@ def model_service():
             pass
 
         def do_GET(self):
+            self.server.request_times.append(time.monotonic())
             paths.append(self.path)
             if self.server.silent:
                 release.wait(15)
@@ -48,6 +49,7 @@ def model_service():
             self.wfile.write(data)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.request_times = []
     server.status = 401
     server.silent = False
     server.base = f"http://127.0.0.1:{server.server_port}"
@@ -70,10 +72,10 @@ def configure(client, service, provider="anthropic"):
     }, key="fixture-only", default=True)
 
 
-def command():
+def command(*, process_timeout=12):
     env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
     return subprocess.run([sys.executable, "-m", "freehand", "models"],
-                          capture_output=True, text=True, env=env, timeout=12)
+                          capture_output=True, text=True, env=env, timeout=process_timeout)
 
 
 @pytest.mark.parametrize("provider", ["anthropic", "openai-chat"])
@@ -176,8 +178,9 @@ def test_chatgpt_cli_bounds_signin_and_model_requests(monkeypatch, capsys):
 def test_cli_times_out_without_retrying_a_silent_service(client, model_service, provider):
     configure(client, model_service, provider)
     model_service.silent = True
-    start = time.monotonic()
-    result = command()
-    assert 4 <= time.monotonic() - start < 10
+    result = command(process_timeout=12 + 10)
+    # Python startup is not part of the discovery timeout. Count retries independently of elapsed time.
+    assert len(model_service.request_times) == 1
+    assert 4 <= time.monotonic() - model_service.request_times[0] < 10
     assert result.returncode == 1 and not result.stdout
     assert result.stderr.strip() == "Connection check timed out. Try again later."

@@ -41,7 +41,10 @@ def test_shared_checks_cover_supported_platforms_browser_runtime_install_and_dep
     assert "  workflow_call:\n" in source
     assert "  workflow_dispatch:\n" in source
     tests = job(source, "core")
-    assert "os: [ubuntu-latest, macos-latest]" in tests
+    dispatch = source.split("  workflow_dispatch:\n", 1)[1].split("\n\n", 1)[0]
+    assert "macos_arm64:" in dispatch and "default: false" in dispatch
+    matrix = """os: [ubuntu-latest, "${{ inputs.macos_arm64 && 'macos-latest' || 'macos-15-intel' }}"]"""
+    assert matrix in tests
     assert 'python: ["3.10", "3.14"]' in tests
     assert "pytest -q --suite=core" in tests
     quality = job(source, "quality")
@@ -49,7 +52,7 @@ def test_shared_checks_cover_supported_platforms_browser_runtime_install_and_dep
         assert command in quality
     browser = job(source, "browser")
     assert "--suite=browser --require-browser" in browser
-    assert "os: [ubuntu-latest, macos-latest]" in browser
+    assert matrix in browser
     assert "shard: [1, 2, 3]" in browser
     assert "--shard=${{ matrix.shard }}/3" in browser
     assert "--python 3.9" in job(source, "runtime-python39")

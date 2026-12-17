@@ -19,6 +19,7 @@ elicitation) are answered "not supported".
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -314,6 +315,10 @@ def _socket_path(name: str, spec: dict[str, Any]) -> Path:
     return path
 
 
+class _ProxyTimeout(McpError):
+    """A busy proxy may still own a live server and its state."""
+
+
 def _sock_call(sock_path: Path, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
     if isinstance(timeout, bool) or not (0 < timeout < float("inf")):
         raise McpError("timeout must be a positive finite number")
@@ -324,11 +329,16 @@ def _sock_call(sock_path: Path, payload: dict[str, Any], timeout: float) -> dict
         try:
             s.connect(str(sock_path))
             s.sendall(body)
-            s.shutdown(socket.SHUT_WR)
+            try:
+                s.shutdown(socket.SHUT_WR)
+            except OSError as exc:
+                # A fast peer can close after sending its reply before we half-close on macOS.
+                if exc.errno != errno.ENOTCONN:
+                    raise
             while chunk := s.recv(65536):
                 buf.extend(chunk)
         except TimeoutError:
-            raise McpError(f"no answer from the server in {timeout:g} seconds") from None
+            raise _ProxyTimeout(f"no answer from the server in {timeout:g} seconds") from None
         except OSError as exc:
             raise McpError(f"the persistent MCP proxy could not be reached ({exc.strerror or exc})") from None
     raw = buf.decode("utf-8", "replace").strip()
@@ -460,6 +470,10 @@ class PersistentClient:
         if self.sock.exists():
             sock_id = _socket_id(self.sock)
             try:
+                _sock_call(self.sock, {"op": "ping"}, timeout=2.0)
+                return
+            except _ProxyTimeout:
+                # Retry only the probe, never a tool call. A second timeout must not unlink a busy daemon.
                 _sock_call(self.sock, {"op": "ping"}, timeout=2.0)
                 return
             except (OSError, McpError, ValueError):
