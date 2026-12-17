@@ -1,6 +1,7 @@
 """MCP servers reached from the command line, over both transports, against fake servers."""
 from __future__ import annotations
 
+import errno
 import io
 import json
 import socket
@@ -9,6 +10,7 @@ import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -317,3 +319,29 @@ def test_sock_call_wraps_socket_and_decode_errors_as_mcp_error():
                         mcp._sock_call(bad_sock, {"op": "ping"}, timeout=1.0)
                 finally:
                     t.join(2)
+
+
+def test_fast_proxy_reply_survives_peer_close_before_shutdown(monkeypatch, tmp_path):
+    sock = MagicMock()
+    sock.__enter__.return_value = sock
+    sock.shutdown.side_effect = OSError(errno.ENOTCONN, "peer closed")
+    sock.recv.side_effect = [b'{"ok":true}\n', b'']
+    monkeypatch.setattr(socket, "AF_UNIX", 1, raising=False)
+    monkeypatch.setattr(socket, "socket", lambda *args: sock)
+    assert mcp._sock_call(tmp_path / "proxy", {"op": "ping"}, 1) == {"ok": True}
+    sock.sendall.assert_called_once()
+
+
+def test_busy_proxy_keeps_its_socket_on_ping_timeout(monkeypatch, tmp_path):
+    path = tmp_path / "proxy"
+    path.touch()
+    monkeypatch.setattr(mcp, "_socket_path", lambda *args: path)
+    ping = MagicMock(side_effect=[mcp._ProxyTimeout("busy"), {"ok": True}])
+    monkeypatch.setattr(mcp, "_sock_call", ping)
+    client = mcp.PersistentClient("counter", {})
+    client._ensure()
+    assert ping.call_count == 2 and path.exists()
+    ping.side_effect = mcp._ProxyTimeout("still busy")
+    with pytest.raises(mcp.McpError, match="still busy"):
+        client._ensure()
+    assert path.exists()
