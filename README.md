@@ -5,6 +5,8 @@
 
 ![FreeHandWork — Windows, PowerShell and ConPTY](docs/assets/fhw.svg)
 
+**[Download stable ZIP](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
+
 [0.1.5 · Windows Community Preview](docs/releases/0.1.5-fhw.1.md)
 
 **A coding agent in your Windows terminal.** Explore a codebase, edit files and run tests in native PowerShell.

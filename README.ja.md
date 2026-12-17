@@ -5,6 +5,8 @@
 
 ![FreeHandWork](docs/assets/fhw.svg)
 
+**[安定版をダウンロード (ZIP)](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
+
 [0.1.5 · Windows Community Preview](docs/releases/0.1.5-fhw.1.md)
 
 [更新とロールバック · Windows CLI](docs/updates.md)
