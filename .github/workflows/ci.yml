@@ -5,13 +5,19 @@ on:
     branches: [main]
   pull_request:
   workflow_call:
+  workflow_dispatch:
+    inputs:
+      macos_arm64:
+        description: Run macOS checks on Apple Silicon instead of Intel
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 # A release caller has a separate group and must not be cancelled by an ordinary PR/main build.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.macos_arm64 }}
   cancel-in-progress: >-
     ${{ github.event_name == 'pull_request' ||
         (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.workflow == 'CI') }}
@@ -123,7 +129,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, "${{ inputs.macos_arm64 && 'macos-latest' || 'macos-15-intel' }}"]
         python: ["3.10", "3.14"]
     runs-on: ${{ matrix.os }}
     steps:
@@ -154,7 +160,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, "${{ inputs.macos_arm64 && 'macos-latest' || 'macos-15-intel' }}"]
         shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

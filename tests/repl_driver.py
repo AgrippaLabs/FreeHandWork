@@ -2,12 +2,16 @@
 for the model to go idle between steps."""
 from __future__ import annotations
 
+from concurrent.futures import Future
 import io
 import threading
 import time
 
-from prompt_toolkit.application import create_app_session
+from prompt_toolkit.application import create_app_session, get_app
 from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.key_binding import KeyPress
+from prompt_toolkit.key_binding.key_processor import _Flush
+from prompt_toolkit.keys import Keys
 from prompt_toolkit.output import DummyOutput
 from rich.console import Console
 
@@ -45,6 +49,28 @@ class Driver:
 
     def send(self, keys):
         self.inp.send_text(keys)
+
+    def double_escape(self):
+        app = self.app.prompt.app
+        wait_until(lambda: app.is_running and app.context is not None and not app.is_done, what="active prompt")
+        handled = Future()
+
+        def press():
+            try:
+                assert get_app() is app, "Escape delivered outside the active prompt"
+                # Resolve each standalone Escape without waiting for the Alt-key prefix timer.
+                for _ in range(2):
+                    app.key_processor.feed(KeyPress(Keys.Escape))
+                    app.key_processor.feed(_Flush)
+                app.key_processor.process_keys()
+            except Exception as exc:
+                handled.set_exception(exc)
+            else:
+                handled.set_result(None)
+
+        # Otherwise asyncio inherits the test thread's context instead of the terminal's.
+        app.loop.call_soon_threadsafe(press, context=app.context.copy())
+        handled.result(timeout=20)
 
     def turn(self, text, timeout=20.0):
         """Send a message and wait for the model's turn (and any queued follow-ups) to finish."""

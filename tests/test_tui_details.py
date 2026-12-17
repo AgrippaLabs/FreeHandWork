@@ -123,15 +123,13 @@ def test_esc_esc_clears_the_input_and_up_brings_it_back(tmp_path):
         buffer = drv.app.prompt.buffer
         drv.send("half a thought")
         wait_until(lambda: buffer.text == "half a thought", what="the typing")
-        drv.send("\x1b")
-        time.sleep(0.3)
-        drv.send("\x1b")
+        drv.double_escape()
         wait_until(lambda: buffer.text == "", what="the input to clear")
+        # Reset clears the field before prompt_toolkit reloads history on the next render.
+        wait_until(lambda: buffer.working_index > 0, what="history after clearing the input")
         drv.send("\x1b[A")                                          # ↑
         wait_until(lambda: buffer.text == "half a thought", what="the cleared text to come back")
-        drv.send("\x1b")                                            # Ctrl-D quits only an empty input
-        time.sleep(0.3)
-        drv.send("\x1b")
+        drv.double_escape()
         wait_until(lambda: buffer.text == "", what="the input to clear")
         drv.quit()
     finally:
