@@ -10,9 +10,6 @@ import threading
 import time
 
 import pytest
-from prompt_toolkit.key_binding import KeyPress
-from prompt_toolkit.key_binding.key_processor import _Flush
-from prompt_toolkit.keys import Keys
 from rich.console import Console
 
 from fakes import FakeResponses, call, developer_texts, load_runtime, make_session, say, transcript
@@ -421,17 +418,8 @@ def test_esc_esc_rewinds_the_conversation_and_the_files_to_before_a_message(tmp_
         drv.turn("first message")
         drv.turn("second message")
         assert (work / "made.txt").exists()
-        prompt = drv.app.prompt
-        app = prompt.app
-
-        def double_escape():
-            # Resolve both Escape prefixes as standalone keys without scheduling two real-time timers.
-            for _ in range(2):
-                app.key_processor.feed(KeyPress(Keys.Escape))
-                app.key_processor.feed(_Flush)
-            app.key_processor.process_keys()
-
-        app.loop.call_soon_threadsafe(double_escape)
+        drv.double_escape()
+        assert drv.app.prompt.app.is_done or not drv.app.prompt.app.is_running, "Escape did not exit the prompt"
         wait_until(lambda: drv.app.asking == "Rewind", what="the rewind list")
         drv.send("\r")                                  # the newest message is selected
         wait_until(lambda: (drv.app.asking or "").startswith("Rewind to before"), what="restore options")
