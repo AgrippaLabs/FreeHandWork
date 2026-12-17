@@ -14,13 +14,12 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from freehand import __version__, safepath
+from freehand import __version__, fhw, safepath
 from freehand.runtime import agent as runtime
 from freehand.runtime import auth, providers
+from freehand.runtime import shell as command_shell
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
-DIST = "freehand-ai"                 # the distribution name; the command and the package are called freehand
-SOURCE = "git+https://github.com/microsoft/FreeHand"     # where install.sh builds it from; not on PyPI yet
 CHECK_MODEL = "gpt-6.1-sol"          # live checks use this model by default, not the benchmark model (gpt-6-astra)
 # `freehand login <service>` saves an API key under the variable the provider reads it from.
 KEY_SERVICES = {
@@ -51,8 +50,11 @@ GOOGLE_SERVICES = {"vertex": ("Google Vertex AI", providers.CHAT),
                    "vertex-claude": ("Vertex AI Claude", providers.ANTHROPIC)}
 UNTRUSTED_HEADLESS = ("This folder is not trusted, so its AGENTS.md and project skills are left out. To load them, "
                       "run `freehand` here once and trust the folder.")
-CHECK_TASK = ("This is a connectivity check of the Freehand harness. Call the bash tool with command "
-              "'echo freehand-check && cat check_token.txt' right now, then reply with its output.")
+CHECK_TASK = ("This is a connectivity check of the Freehand harness. Call the {tool} tool with command "
+              "{command} right now, then reply with its output.").format(
+                  tool=command_shell.tool_name(),
+                  command=("\"Write-Output 'freehand-check'; Get-Content -Raw -LiteralPath 'check_token.txt'\""
+                           if command_shell.is_windows() else "'echo freehand-check && cat check_token.txt'"))
 
 
 def reasoning_round_trip(token: str, model: str, api_base: str) -> tuple[bool, str]:
@@ -436,7 +438,7 @@ def _tool_outputs(items: list[dict[str, Any]], prov_name: str) -> list[str]:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    """Live check of a provider or the ChatGPT sign-in: model list, then a tiny agent run that streams, calls bash,
+    """Live check of a provider or the ChatGPT sign-in: model list, then a tiny agent run that streams, calls the shell,
     carries reasoning and harness status messages across requests, and finishes."""
     from freehand import session as sess
     ok = True
@@ -536,7 +538,8 @@ def cmd_check(args: argparse.Namespace) -> int:
     report(events["response.completed"] >= 1 and events["response.output_item.done"] >= 1,
            f"streaming: {events['response.completed']} completed responses, {sum(events.values())} events")
     outputs = _tool_outputs(items, prov_name)
-    report(any("freehand-check" in o for o in outputs), "function tool call (bash) accepted and executed")
+    report(any("freehand-check" in o for o in outputs),
+           f"function tool call ({command_shell.tool_name()}) accepted and executed")
     if use_chatgpt:
         try:
             passed, detail = reasoning_round_trip(store.access_token(), model, runtime.DEFAULT_CONFIG["api_base"])
@@ -828,7 +831,7 @@ def cmd_skills(args: argparse.Namespace) -> int:
 
 
 def cmd_mcp(args: argparse.Namespace) -> int:
-    """The person's MCP servers: list, add, remove; and what the model runs from bash: tools, call."""
+    """The person's MCP servers: list, add, remove; and what the model runs from its active shell: tools, call."""
     import re
 
     from freehand import mcp, session
@@ -889,7 +892,7 @@ def cmd_mcp(args: argparse.Namespace) -> int:
         return mcp.serve_daemon(args.server, spec)
     try:
         if action == "call":
-            text = sys.stdin.read() if args.arguments == "-" else args.arguments
+            text = sys.stdin.buffer.read().decode("utf-8") if args.arguments == "-" else args.arguments
             try:
                 arguments = json.loads(text or "{}")
             except ValueError as exc:
@@ -1023,21 +1026,31 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         nonlocal ok
         if passed is False:
             ok = False
-        mark = "✓" if passed is True else "!" if passed is None else "✗"
-        print(f"  {mark} {label:<16} {detail}")
+        mark = "OK" if passed is True else "WARN" if passed is None else "FAIL"
+        line = f"  {mark:<4} {label:<16} {detail}"
+        encoding = getattr(sys.stdout, "encoding", None)
+        if encoding:
+            line = line.encode(encoding, errors="backslashreplace").decode(encoding)
+        print(line)
 
     print(f"Freehand {__version__} doctor ({sys.platform}, Python {sys.version.split()[0]})")
     # 1. Git (needed for /undo snapshots and @file indexing)
     git_bin = shutil.which("git")
     if git_bin:
-        ver = subprocess.run([git_bin, "--version"], capture_output=True, text=True, timeout=5).stdout.strip()
+        ver = command_shell.run_program([git_bin, "--version"], stdin=subprocess.DEVNULL,
+                                        capture_output=True, text=True, timeout=5).stdout.strip()
         row(True, "git", ver)
     else:
         row(None, "git", "not found (/undo snapshots disabled)")
     # 2. Shell
-    shell_bin = shutil.which("bash") or shutil.which("sh")
-    row(bool(shell_bin), "shell", shell_bin or "neither bash nor sh found on PATH")
-    # 3. Credentials & private file permissions
+    try:
+        shell_bin = command_shell.executable()
+    except FileNotFoundError:
+        shell_bin = None
+    shell_missing = ("PowerShell 7 or Windows PowerShell 5.1 not found on PATH" if command_shell.is_windows()
+                     else "neither bash nor sh found on PATH")
+    row(bool(shell_bin), "shell", shell_bin or shell_missing)
+    # 3. Credentials & file permissions
     cfg = session.new_config(Path.cwd(), interactive=True)
     prob = session.credentials_problem(cfg)
     row(prob is None, "credentials",
@@ -1046,9 +1059,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     for fname in ("auth.json", "web.json"):
         fp = home / fname
         if fp.exists():
-            mode = stat.S_IMODE(fp.stat().st_mode)
-            safe = (mode & 0o077) == 0
-            row(safe, fname, f"mode {oct(mode)}" + ("" if safe else f" (too open; run `chmod 600 {fp}`)"))
+            if command_shell.is_windows():
+                row(None, fname, "Windows ACL permissions are not checked by POSIX mode bits")
+            else:
+                mode = stat.S_IMODE(fp.stat().st_mode)
+                safe = (mode & 0o077) == 0
+                row(safe, fname, f"mode {oct(mode)}" + ("" if safe else f" (too open; run `chmod 600 {fp}`)"))
     # 4. Proxy & tools
     proxies = [f"{k}={_proxy_display(_os.environ[k])}" for k in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY")
                if _os.environ.get(k)]
@@ -1150,8 +1166,8 @@ def cmd_gc(args: argparse.Namespace) -> int:
                     remove(repo, f"snapshots/{repo.name} (missing workdir)")
                     continue
             if not dry and shutil.which("git") and (repo / "HEAD").exists():
-                subprocess.run(["git", f"--git-dir={repo}", "gc", "--auto", "--quiet"],
-                               capture_output=True, timeout=60)
+                command_shell.run_program(["git", f"--git-dir={repo}", "gc", "--auto", "--quiet"],
+                                          stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
     # 5. Rotated web.log.*
     for old_log in sorted(home.glob("web.log.*")):
         remove(old_log, old_log.name)
@@ -1175,47 +1191,10 @@ def cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
-def update_command(prefix: Path, package_file: Path) -> list[str] | None:
-    """How to upgrade this installation, judged by what installed it; None for a source checkout."""
-    if "site-packages" not in package_file.resolve().parts:
-        return None
-    if (prefix / "uv-receipt.toml").exists():
-        return ["uv", "tool", "upgrade", DIST]
-    if (prefix / "pipx_metadata.json").exists():
-        return ["pipx", "upgrade", DIST]
-    # pip keeps an installation from a Git URL whose version has not changed, which is most new commits
-    return [sys.executable, "-m", "pip", "install", "--upgrade", "--force-reinstall", SOURCE]
-
-
-def cmd_update(args: argparse.Namespace) -> int:
-    import freehand
-    cmd = update_command(Path(sys.prefix), Path(freehand.__file__))
-    if cmd is None:
-        print(f"Freehand {__version__} runs from a source checkout at {Path(freehand.__file__).resolve().parents[2]}; "
-              "update it with git pull.")
-        return 0
-    if not shutil.which(cmd[0]) and not Path(cmd[0]).is_absolute():
-        print(f"Freehand was installed with {cmd[0]}, which is not on PATH. Run: {' '.join(cmd)}", file=sys.stderr)
-        return 1
-    print(f"Freehand {__version__}: {' '.join(cmd)}")
-    return subprocess.call(cmd)
-
-
 def main(argv: list[str] | None = None) -> int:
-    raw = sys.argv[1:] if argv is None else list(argv)
-    if sys.platform == "win32" and not any(a in ("-h", "--help", "--version") for a in raw):
-        print(
-            "Freehand does not run natively on Windows yet (it requires POSIX bash).\n"
-            "Run Freehand inside WSL2 instead:\n"
-            "  1. PowerShell: wsl --install\n"
-            "  2. Inside WSL2: "
-            "curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh",
-            file=sys.stderr,
-        )
-        return 2
     parser = argparse.ArgumentParser(prog="freehand", description="An agent harness that leaves the decisions to the model. "
                                      "Run without a command for an interactive session in the current directory.")
-    parser.add_argument("--version", action="version", version=f"freehand {__version__}")
+    parser.add_argument("--version", action="version", version=fhw.version())
     parser.add_argument("-p", "--print", dest="task", metavar="TASK", help="run TASK without the interactive UI; "
                         "activity goes to stderr, the final summary to stdout. `-p -` reads TASK from standard input")
     parser.add_argument("--json", action="store_true", help="with -p: print one JSON event per line on stdout "
@@ -1333,8 +1312,11 @@ def main(argv: list[str] | None = None) -> int:
                    help="clean trash and outputs older than this many days (default 30)")
     p.add_argument("--dry-run", action="store_true", help="show what would be removed without deleting anything")
     p.set_defaults(func=cmd_gc)
-    sub.add_parser("update", help="upgrade Freehand with the tool that installed it (uv, pipx or pip)").set_defaults(
-        func=cmd_update)
+    p = sub.add_parser("update", help="install the approved FreeHandWork stable build")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="compare the approved commit without installing")
+    mode.add_argument("--rollback", action="store_true", help="activate the previous local build offline")
+    p.set_defaults(func=fhw.update)
     p = sub.add_parser("check", help="live check of a provider or sign-in with a tiny agent run")
     p.add_argument("service", nargs="?", choices=[*KEY_SERVICES], help="service preset (e.g. gemini, deepseek)")
     p.add_argument("--provider", default=argparse.SUPPRESS, choices=list(providers.PROVIDERS))
@@ -1349,6 +1331,8 @@ def main(argv: list[str] | None = None) -> int:
     args.first = first
     if first is not None and args.task is not None:
         parser.error(f"give the task once: after -p, or as {first!r} without -p")
+    if args.command == "update":
+        return fhw.update(args)
     from freehand import session
     try:
         if args.command != "web":  # The browser's recovery panel must open even with a broken config.

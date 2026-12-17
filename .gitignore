@@ -17,3 +17,13 @@ node_modules/
 # Self-contained desktop CLI build output
 /desktop/runtime/
 /desktop/.pyinstaller/
+
+# Local credentials and session exports are never release inputs.
+.freehand/
+.secrets/
+*.pem
+*.pfx
+*.p12
+*.key
+auth.json
+transcript.json

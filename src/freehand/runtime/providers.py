@@ -29,7 +29,9 @@ import json
 import math
 import os
 import re
+import select
 import socket
+import ssl
 import threading
 import time
 import urllib.error
@@ -505,6 +507,14 @@ def _abort_socket(sock: Any) -> None:
     try:
         sock.shutdown(socket.SHUT_RDWR)
     except OSError:
+        if os.name != "nt":
+            try:
+                sock.close()
+            except OSError:
+                pass
+            return
+    if os.name == "nt":
+        # A blocked buffered reader may not wake on shutdown alone on Windows.
         try:
             sock.close()
         except OSError:
@@ -536,6 +546,11 @@ class _SocketTracker:
             live = list(self._socks)
         for sock in live:
             _abort_socket(sock)
+
+    @property
+    def aborted(self) -> bool:
+        with self._lock:
+            return self._aborted
 
     def __enter__(self) -> _SocketTracker:
         setter = getattr(self.agent, "_set_abort", None)
@@ -690,6 +705,140 @@ def _hook_httpx_sockets(client: Any, tracker: _SocketTracker) -> None:
         backend.connect_tcp = connect_tcp
 
 
+def _windows_response_bytes(resp: Any, tracker: _SocketTracker, idle_timeout: float) -> Iterator[bytes]:
+    """Read a streaming HTTP body without a blocking BufferedReader call.
+
+    On Windows, shutting down a socket from another thread does not reliably wake a thread blocked in
+    HTTPResponse.readline(). A nonblocking socket plus select lets the reader observe cancellation promptly. The
+    buffered file remains the source of body bytes because urllib may have read past the response headers already.
+    """
+    fp = resp.fp
+    sock = fp.raw._sock
+    original_timeout = sock.gettimeout()
+    sock.setblocking(False)
+    buffered = bytearray()
+    last_byte = time.monotonic()
+
+    def read_some() -> bytes:
+        nonlocal last_byte
+        while True:
+            cancel = getattr(tracker.agent, "_cancel", None)
+            if (cancel is not None and cancel.is_set()) or tracker.aborted:
+                raise OSError("stream cancelled")
+            try:
+                cached = fp.peek(1)
+            except (BlockingIOError, ssl.SSLWantReadError):
+                cached = b""
+            except ssl.SSLWantWriteError:
+                select.select([], [sock], [], 0.1)
+                continue
+
+            pending = getattr(sock, "pending", None)
+            has_tls_data = bool(pending and pending())
+            if not cached and not has_tls_data:
+                remaining = idle_timeout - (time.monotonic() - last_byte)
+                if remaining <= 0:
+                    raise socket.timeout("timed out waiting for streamed response data")
+                readable, _, _ = select.select([sock], [], [], min(0.1, remaining))
+                if not readable:
+                    continue
+            try:
+                data = fp.read1(65536)
+            except (BlockingIOError, ssl.SSLWantReadError):
+                continue
+            except ssl.SSLWantWriteError:
+                select.select([], [sock], [], 0.1)
+                continue
+            if data is None:
+                continue
+            if data:
+                last_byte = time.monotonic()
+            return data
+
+    def more() -> bool:
+        chunk = read_some()
+        if not chunk:
+            return False
+        buffered.extend(chunk)
+        return True
+
+    def line() -> bytes:
+        while True:
+            at = buffered.find(b"\n")
+            if at >= 0:
+                out = bytes(buffered[:at + 1])
+                del buffered[:at + 1]
+                return out
+            if not more():
+                raise StreamInterrupted("the chunked response ended before its framing line")
+
+    def exact(size: int) -> bytes:
+        while len(buffered) < size:
+            if not more():
+                raise StreamInterrupted("the chunked response ended before its declared data")
+        out = bytes(buffered[:size])
+        del buffered[:size]
+        return out
+
+    try:
+        transfer = str(resp.headers.get("Transfer-Encoding") or "").lower()
+        if "chunked" in transfer:
+            while True:
+                raw_size = line().split(b";", 1)[0].strip()
+                try:
+                    size = int(raw_size, 16)
+                except ValueError:
+                    raise StreamInterrupted("the chunked response had an invalid chunk size") from None
+                if size == 0:
+                    while line() not in (b"\r\n", b"\n"):
+                        pass
+                    return
+                remaining = size
+                while remaining:
+                    if not buffered and not more():
+                        raise StreamInterrupted("the chunked response ended before its declared data")
+                    count = min(remaining, len(buffered), 65536)
+                    out = bytes(buffered[:count])
+                    del buffered[:count]
+                    remaining -= count
+                    yield out
+                if exact(2) != b"\r\n":
+                    raise StreamInterrupted("the chunked response had an invalid chunk terminator")
+        else:
+            remaining = resp.length
+            while remaining is None or remaining:
+                if not buffered and not more():
+                    if remaining is None:
+                        return
+                    raise StreamInterrupted("the response ended before its declared content length")
+                count = min(len(buffered), 65536) if remaining is None else min(len(buffered), remaining, 65536)
+                out = bytes(buffered[:count])
+                del buffered[:count]
+                if remaining is not None:
+                    remaining -= count
+                yield out
+    finally:
+        try:
+            sock.settimeout(original_timeout)
+        except OSError:
+            pass
+
+
+def _windows_response_lines(resp: Any, tracker: _SocketTracker, idle_timeout: float) -> Iterator[bytes]:
+    pending = bytearray()
+    for chunk in _windows_response_bytes(resp, tracker, idle_timeout):
+        pending.extend(chunk)
+        while True:
+            at = pending.find(b"\n")
+            if at < 0:
+                break
+            line = bytes(pending[:at + 1])
+            del pending[:at + 1]
+            yield line
+    if pending:
+        yield bytes(pending)
+
+
 def _post(agent: Any, url: str, headers: dict[str, str], body: dict[str, Any], read_stream: Any) -> dict[str, Any]:
     """POST a JSON body; read a stream when one was asked for (the ChatGPT route sends no Content-Type), else JSON."""
     req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST", headers=headers)
@@ -705,7 +854,9 @@ def _post(agent: Any, url: str, headers: dict[str, str], body: dict[str, Any], r
                     if "event-stream" in ctype or (body.get("stream") and "json" not in ctype):
                         try:
                             with _StallWatch(tracker, stall_timeout(agent)) as watch:
-                                return read_stream(watch.lines(resp))
+                                lines = (_windows_response_lines(resp, tracker, response_timeout(agent))
+                                         if os.name == "nt" else resp)
+                                return read_stream(watch.lines(lines))
                         except StreamFailure as exc:
                             if exc.retry_after is None:
                                 exc.retry_after = _retry_after(resp.headers)

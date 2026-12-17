@@ -32,20 +32,25 @@ def test_desktop_service_recovery(script):
 def test_packaging_includes_cli_and_signed_release_configuration():
     data = json.loads((ROOT / "desktop" / "package.json").read_text())
     assert data["build"]["extraResources"][0]["to"] == "freehand"
-    # released under Microsoft's name: installed copies update in place only while this stays the same
-    assert data["build"]["appId"] == "com.microsoft.freehand"
+    assert data["build"]["appId"] == "org.freehandwork.preview"
     assert data["build"]["mac"]["notarize"] and data["build"]["mac"]["hardenedRuntime"]
     assert data["build"]["mac"].get("identity") != "-"
     assert data["dependencies"]["electron-updater"]
     assert "bundle:cli" in data["scripts"]["dist"]
+    assert data["build"]["win"]["target"] == ["nsis"]
+    assert data["build"]["win"]["verifyUpdateCodeSignature"] is False
+    assert data["build"]["nsis"]["perMachine"] is False
     source = (ROOT / "desktop" / "main.js").read_text()
-    assert source.index('"freehand", "freehand"') < source.index('const dirs =')
+    assert 'process.platform === "win32" ? "freehand.exe" : "freehand"' in source
+    assert "function installationHelp()" in source
+    assert source.index("const bundled =") < source.index("const dirs =")
     updates = (ROOT / "desktop" / "updates.js").read_text()
     assert "updates.js" in data["build"]["files"]
     assert 'autoUpdater.autoDownload = false' in updates
     assert 'autoUpdater.autoInstallOnAppQuit = false' in updates
+    assert 'platform === "win32" && arch === "x64"' in updates
     assert 'event.sender === win?.webContents' in source
-    assert 'if (DEVELOPMENT) return' in source
+    assert 'FreeHandWork Desktop is a local preview' in source
     assert 'extraMetadata.freehandDevelopment=true' in (ROOT / "desktop/scripts/dev-app.js").read_text()
 
 

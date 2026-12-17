@@ -34,7 +34,7 @@ replaced by defaults and never written over.
 | `auth` | `auto`, `chatgpt`, `api_key`, `none` | `auto` | `auto` uses the ChatGPT sign-in when there is one, else the key |
 | `request_extra` | an object | none | `openai-chat` only: extra fields for every request |
 | `mid_turn_steering` | `auto`, `true`, `false` | `auto` | send a message typed while the model works into its running response (Responses WebSocket mode); `auto`: the GPT-6 family at `api.openai.com`, in interactive sessions (see [usage](usage.md#steering-a-running-response)) |
-| `bash_timeout_s` | seconds | `120` | how long a command runs when the model does not say |
+| `bash_timeout_s` | seconds | `120` | default timeout unless set by the model; key kept for compatibility |
 | `cache_keepalive_s` | seconds | `240` | Anthropic cache refresh interval during commands; `0` or `null` disables it |
 | `cache_keepalive_max` | count or `null` | `null` | optional cap on refreshes per command |
 | `request_max_retries` | 0–100 | `4` | retries for HTTP 5xx and failed request connections |
@@ -215,7 +215,7 @@ thresholds; at most three are sent until the next assistant update. Each user tu
 reasoning do not count as progress reports. Reminders do not start extra model calls, interrupt running tools or
 force the model to continue after a final reply. A long-running tool can delay the next opportunity to remind it.
 
-The bash tool's schema always has a required `description` string, whether or not progress updates are on: a
+The shell tool's schema always has a required `description` string, whether or not progress updates are on: a
 brief, user-facing title in the person's language. The field asks for clear active voice, no repeated command text,
 flags or paths, brief descriptions for simple commands and enough context for pipes or unfamiliar options. Web and
 desktop show it during execution and in Activity. Older calls without a description still fall back to Working or the

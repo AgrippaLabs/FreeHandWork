@@ -31,7 +31,6 @@ import os
 import random
 import re
 import shutil
-import signal
 import socket
 import ssl
 import subprocess
@@ -45,28 +44,29 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-try:
-    import fcntl
-except ImportError:
-    fcntl = None  # type: ignore[assignment]
-
 try:                                   # imported as freehand.runtime.agent
     from . import auth as _auth
     from . import providers as _providers
     from . import compaction as _compaction
+    from . import filelock as _filelock
     from . import progress as _progress
+    from . import shell as _shell
     from . import shellenv as _shellenv
     from . import calltrace as _trace
     from . import imagefiles as _images
+    from . import osutil as _osutil
 except ImportError:                    # run as a script (container mode): its own directory holds the siblings
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import auth as _auth  # noqa: E402
     import providers as _providers  # noqa: E402
     import compaction as _compaction  # noqa: E402
+    import filelock as _filelock  # noqa: E402
     import progress as _progress  # noqa: E402
+    import shell as _shell  # noqa: E402
     import shellenv as _shellenv  # noqa: E402
     import calltrace as _trace  # noqa: E402
     import imagefiles as _images  # noqa: E402
+    import osutil as _osutil  # noqa: E402
 # Re-exported: the stream helpers live with the providers.
 StreamFailure, StreamInterrupted = _providers.StreamFailure, _providers.StreamInterrupted
 iter_sse, read_stream = _providers.iter_sse, _providers.read_stream
@@ -209,7 +209,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "parallel_tool_calls": True,
     "keep_reasoning_items": True,
     "compaction": dict(_compaction.DEFAULTS),
-    "workdir": "/app",
+    "workdir": os.getcwd() if _shell.is_windows() else "/app",
     "bash_timeout_s": 120,
     "cache_keepalive_s": 240,
     "cache_keepalive_max": None,
@@ -247,8 +247,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "max_output_tokens": "cap on output tokens per model call; null = no cap",
         "parallel_tool_calls": "whether the model may emit several tool calls in one turn (they run in order)",
         "keep_reasoning_items": "keep encrypted reasoning items in the transcript (continuity of reasoning across turns)",
-        "workdir": "cwd of bash and the base for relative paths",
-        "bash_timeout_s": "default seconds before a bash command is killed (bash may pass timeout_s per call)",
+        "workdir": "cwd of the selected shell and the base for relative paths",
+        "bash_timeout_s": "default timeout before a shell command is stopped (the model may pass timeout_s per call)",
         "cache_keepalive_s": "anthropic: while a command runs, refresh the prompt cache this many seconds after the "
                              "last request began, so that a wait longer than the cache's five-minute lifetime does "
                              "not make the next call write the whole context again; null or 0 = never",
@@ -280,7 +280,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 def tool_specs(user: str = "root") -> list[dict[str, Any]]:
-    """The one tool, bash. Its description names the account commands run as (root in most task containers)."""
+    """The one command tool, described using the shell this host can execute."""
     specs = _tool_specs(user)
     params = specs[0]["parameters"]
     params["properties"]["description"] = {
@@ -308,12 +308,8 @@ def _tool_specs(user: str) -> list[dict[str, Any]]:
     return [
     {
         "type": "function",
-        "name": "bash",
-        "description": (
-            f"Run a bash command (bash -lc) as {user} in the workdir from config.json. Returns combined stdout+stderr and the "
-            "exit code; the process group is killed after timeout_s seconds (default from config.json). For a job that "
-            "should keep running, start it detached and log to a file: nohup CMD > LOG 2>&1 &  then read LOG later."
-        ),
+        "name": _shell.tool_name(),
+        "description": _shell.description(user),
         "parameters": {
             "type": "object",
             "properties": {
@@ -348,10 +344,7 @@ def read_json(path: Path, default: Any) -> Any:
 
 def write_json(path: Path, data: Any) -> bytes:
     raw = (json.dumps(data, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_bytes(raw)
-    os.replace(tmp, path)
-    return raw
+    return _osutil.atomic_write_bytes(path, raw)
 
 
 def src_hash(src: Path) -> str:
@@ -372,7 +365,7 @@ def image_part(data: bytes) -> dict[str, Any] | None:
             "detail": "auto"}
 
 
-REQUIRED_ARGS = {"bash": ("command",)}
+REQUIRED_ARGS = {_shell.tool_name(): ("command",)}
 NO_RESULT = "[harness] this tool call has no result: the agent process stopped before it returned"
 # The APIs' answers to a tool call without a result (Messages, Responses, Chat Completions).
 UNPAIRED = re.compile(r"`tool_use` ids were found without `tool_result` blocks|No tool output found for function call|"
@@ -387,9 +380,9 @@ def invalid_arguments(name: str | None, args: Any) -> str | None:
     missing = [k for k in REQUIRED_ARGS.get(str(name), ()) if not isinstance(args.get(k), str)]
     if missing:
         return f"{name}: missing or invalid argument(s) {', '.join(missing)}; nothing was run. Received: {json.dumps(args)[:500]}"
-    t = args.get("timeout_s") if name == "bash" else None
+    t = args.get("timeout_s") if _shell.is_shell_tool(name) else None
     if t is not None and not (isinstance(t, (int, float)) or (isinstance(t, str) and t.strip().isdigit())):
-        return "bash: timeout_s must be a number of seconds; nothing was run"
+        return f"{name}: timeout_s must be a number of seconds; nothing was run"
     return None
 
 
@@ -817,8 +810,8 @@ class Agent:
             proc, resp, abort = self._proc, self._resp, self._abort
         if proc is not None:
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
+                _shell.stop_process_tree(proc, grace_s=0.1)
+            except OSError:
                 pass
         if abort is not None:
             try:
@@ -936,7 +929,11 @@ class Agent:
             p.write_bytes(raw)
         # The prompt names the transcript by its real path, wherever this session lives, and an image in the words of
         # the API whose format transcript.json is in.
-        self.prompt = (raw.decode("utf-8").replace("{transcript_path}", str(self.h / "transcript.json"))
+        prompt = raw.decode("utf-8")
+        if _shell.is_windows():
+            prompt = prompt.replace(
+                "Tool: bash.", "Tool: powershell.\nUse PowerShell syntax and Windows paths for commands.")
+        self.prompt = (prompt.replace("{transcript_path}", str(self.h / "transcript.json"))
                        .replace("{image_part}", self.provider.image_part))
         if self.cfg.get("progress_updates") is True:
             self.prompt += _progress.PROMPT
@@ -1535,15 +1532,18 @@ class Agent:
         while gate is not None and not gate.wait(0.2):   # no command before the snapshot it could be undone to
             self._check_cancel()
         cmd = str(args.get("command") or "")
+        tool = _shell.tool_name()
         raw_timeout = args.get("timeout_s") if args.get("timeout_s") is not None else (
             self.cfg.get("bash_timeout_s") or 120)
         try:
             timeout = int(float(raw_timeout))
         except (TypeError, ValueError):
-            return f"bash: timeout_s must be a number of seconds, got {json.dumps(raw_timeout)[:200]}; the command was not run"
+            return (f"{tool}: timeout_s must be a number of seconds, got {json.dumps(raw_timeout)[:200]}; "
+                    "the command was not run")
         if timeout < 1 or timeout > 86400:
-            return f"bash: timeout_s must be between 1 and 86400 seconds, got {timeout}; the command was not run"
-        cwd = self.cfg.get("workdir") or "/app"
+            return (f"{tool}: timeout_s must be between 1 and 86400 seconds, got {timeout}; "
+                    "the command was not run")
+        cwd = self.cfg.get("workdir") or (os.getcwd() if _shell.is_windows() else "/app")
         Path(cwd).mkdir(parents=True, exist_ok=True)
         outfile = self.out_path(k)
         env = _shellenv.filter_env(dict(os.environ), self.cfg.get("shell_environment_policy"))
@@ -1551,43 +1551,33 @@ class Agent:
         if self.pre_bash_hook:
             blocked = self.pre_bash_hook(cmd)
             if blocked:
-                return f"bash: blocked by hook: {blocked}"
+                return f"{tool}: blocked by hook: {blocked}"
         t1 = now()
-        shell = shutil.which("bash") or shutil.which("sh") or "bash"
+        prefix = "PS> " if _shell.is_windows() else "$ "
         with open(outfile, "wb") as f:
-            f.write(f"$ {cmd}\n".encode())
+            f.write(f"{prefix}{cmd}\n".encode("utf-8"))
             f.flush()
-            argv = [shell, "-lc", cmd]
-            p = subprocess.Popen(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
-                                 stdin=subprocess.DEVNULL, start_new_session=True, env=env)
+            p = _shell.start(cmd, cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
+                             stdin=subprocess.DEVNULL, env=env)
             with self._cancel_lock:
                 self._proc = p
                 cancelled = self._cancel.is_set()
             if cancelled:
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except (ProcessLookupError, PermissionError):
-                    pass
+                _shell.stop_process_tree(p, grace_s=0.1)
             killed = False
             try:
                 rc = self._wait_command(p, timeout)
             except KeyboardInterrupt:          # the person interrupted: the command's own session never sees Ctrl-C
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                p.wait()
+                _shell.stop_process_tree(p)
                 raise
             except subprocess.TimeoutExpired:
                 killed = True
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                rc = p.wait()
+                _shell.stop_process_tree(p)
+                rc = p.returncode
             finally:
                 with self._cancel_lock:
                     self._proc = None
+                _shell.release(p)
         self._check_cancel()                   # cancel() killed it: the turn ends, the output is not shown to the model
         dur = now() - t1
         if self.post_bash_hook:
@@ -1604,10 +1594,11 @@ class Agent:
                 f.seek(size - 2_000_000)
                 raw += f.read()
         text = raw.decode("utf-8", errors="replace")
-        prefix = f"$ {cmd}\n"
-        text = text[len(prefix):] if text.startswith(prefix) else text
+        command_prefix = f"{prefix}{cmd}\n"
+        text = text[len(command_prefix):] if text.startswith(command_prefix) else text
         self.meta["bash_calls"] += 1
-        self.journal("tool_result", tool="bash", exit_code=rc, killed=killed, duration_s=round(dur, 1), chars=len(text), output=str(outfile))
+        self.journal("tool_result", tool=tool, exit_code=rc, killed=killed, duration_s=round(dur, 1),
+                     chars=len(text), output=str(outfile))
         shown = truncate_middle(text, int(self.cfg.get("tool_output_max_chars") or 40000), str(outfile))
         tail = f"[killed after {timeout}s timeout]" if killed else f"[exit {rc}, {dur:.1f}s]"
         return (shown.rstrip("\n") + "\n" if shown.strip() else "") + tail
@@ -1685,19 +1676,19 @@ class Agent:
     @contextlib.contextmanager
     def _session_lock(self) -> Iterator[None]:
         """Advisory lock per session directory so two processes (e.g. CLI and Web) cannot corrupt one session."""
-        if fcntl is None:
-            yield
-            return
         self.state_dir.mkdir(parents=True, exist_ok=True)
-        with open(self.state_dir / "session.lock", "a+") as f:
+        lock_path = _filelock.session_lock_path(self.h, _auth.home())
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(lock_path, "a+") as f:
             try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
+                lock = _filelock.lock_file(f, blocking=False)
+                lock.__enter__()
+            except (BlockingIOError, OSError):
                 raise SessionBusy(f"session {self.h.name} is already running in another Freehand process") from None
             try:
                 yield
             finally:
-                fcntl.flock(f, fcntl.LOCK_UN)
+                lock.__exit__(None, None, None)
 
     # ---- loop ----------------------------------------------------------------------------------------------------------- #
     def status_line(self) -> str:
@@ -1885,7 +1876,7 @@ class Agent:
                     if exc.status in (400, 422):
                         self.append_note(f"[harness] the API rejected an attached image (HTTP {exc.status}), "
                                          "so every image attached so far was removed from your transcript. "
-                                         "Inspect such files with bash before viewing them. Error: " + exc.body[:1000])
+                        f"Inspect such files with {_shell.tool_name()} before viewing them. Error: " + exc.body[:1000])
                     self.journal("image_strip", error=exc.body[:1000])
                     self.save_transcript()
                     self.save_meta()
@@ -1963,12 +1954,12 @@ class Agent:
                     result = call.get("invalid") or invalid_arguments(name, args)
                 m["tool_calls"] += 1
                 self.journal("tool_call", tool=name, args=json.dumps(args, ensure_ascii=False))   # whole: replay and traces need it
-                # output: where a bash command's output is being written, for a display to show it as it comes
+                # output: where a command's output is being written, for a display to show it as it comes
                 self.observe("tool_start", name=name, args=args,
-                             output=str(self.out_path(k)) if name == "bash" and result is None else None)
+                             output=str(self.out_path(k)) if _shell.is_shell_tool(name) and result is None else None)
                 if result is None:
                     try:
-                        if name == "bash":
+                        if _shell.is_shell_tool(name):
                             result = self.tool_bash(args, k)
                         else:
                             result = f"unknown tool {name}"

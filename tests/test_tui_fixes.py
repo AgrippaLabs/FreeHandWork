@@ -6,9 +6,9 @@ from __future__ import annotations
 import io
 import json
 import os
+import sys
 import threading
 import time
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -25,6 +25,8 @@ from rich.text import Text
 from fakes import FakeResponses, call, say
 from freehand import inputs, session, style, tui, ui
 from freehand.runtime import agent as runtime
+from freehand.runtime import shell as command_shell
+
 from repl_driver import Driver, wait_until
 
 DARK = style.PALETTES["dark"]
@@ -76,9 +78,15 @@ def started(tmp_path, script, **settings):
 
 
 # ---- 1. what a running command writes, as it comes ------------------------------------------------------------------
+@pytest.mark.windows
 def test_the_models_command_shows_the_end_of_its_output_while_it_runs_and_ctrl_o_all_of_it(tmp_path):
-    srv, drv = started(tmp_path, [[call("bash", 1, command="for i in 1 2 3 4 5 6; do echo line$i; done; "
-                                                         "echo $$ > pid; sleep 30")]])
+    if os.name == "nt":
+        marker = str(tmp_path / "pid").replace("'", "''")
+        command = ("1..6 | ForEach-Object { Write-Output ('line' + $_) }; "
+                   f"[IO.File]::WriteAllText('{marker}', [string]$PID); Start-Sleep -Seconds 30")
+    else:
+        command = "for i in 1 2 3 4 5 6; do echo line$i; done; echo $$ > pid; sleep 30"
+    srv, drv = started(tmp_path, [[call(command_shell.tool_name(), 1, command=command)]])
     try:
         drv.send("run it\r")
         wait_until(lambda: (tmp_path / "pid").exists(), what="the command")
@@ -93,9 +101,10 @@ def test_the_models_command_shows_the_end_of_its_output_while_it_runs_and_ctrl_o
         srv.close()
 
 
-def test_ctrl_o_shows_a_running_command_whole_with_every_line_of_a_heredoc():
+@pytest.mark.windows
+def test_ctrl_o_shows_a_running_command_whole_with_every_line_of_a_heredoc(tmp_path):
     r, log, _ = screen()
-    out = Path(os.environ.get("TMPDIR", "/tmp")) / f"fh-tail-{os.getpid()}.txt"
+    out = tmp_path / f"fh-tail-{os.getpid()}.txt"
     command = "cat > notes.md << 'EOF'\nfirst line\nsecond line\nEOF\nwc -l notes.md"
     out.write_text(f"$ {command}\n3 notes.md\n")
     try:
@@ -140,12 +149,17 @@ def test_your_own_command_streams_its_output_to_the_screen(tmp_path):
 
 # ---- 2. a question open while the model works ---------------------------------------------------------------------- #
 def test_a_picker_open_during_a_turn_is_drawn_again_as_the_log_grows(tmp_path, monkeypatch):
-    srv, drv = started(tmp_path, [[call("bash", 1, command="echo $$ > pid; sleep 3")], [say("done")]])
+    command = ("$PID | Set-Content pid; Write-Output before; while (-not (Test-Path release)) "
+               "{ Start-Sleep -Milliseconds 50 }; Write-Output after" if command_shell.is_windows()
+               else "echo $$ > pid; echo before; while [ ! -e release ]; do sleep .05; done; echo after")
+    srv, drv = started(tmp_path, [[call(command_shell.tool_name(), 1, command=command)], [say("done")]])
     try:
         drv.send("work\r")
         wait_until(lambda: (tmp_path / "pid").exists(), what="the command")
+        wait_until(lambda: drv.app.busy, what="the running turn")
         drv.send("/theme\r")
         asked(drv, "Theme")
+        wait_until(lambda: tui._questions and tui._questions[-1].is_running, what="the running picker")
         question = tui._questions[-1]
         seen = []
         monkeypatch.setattr(question, "invalidate", lambda: seen.append(1))
@@ -153,9 +167,16 @@ def test_a_picker_open_during_a_turn_is_drawn_again_as_the_log_grows(tmp_path, m
         assert seen
         drv.send("\x1b")
         back(drv)
+        (tmp_path / "release").touch()                                  # the command adds another line to the log
         drv.wait_idle()
         drv.quit()
     finally:
+        (tmp_path / "release").touch()
+        if drv.thread.is_alive():
+            if drv.app.asking is not None:
+                drv.send("\x1b")
+            drv.wait_idle()
+            drv.quit()
         srv.close()
 
 
@@ -366,6 +387,15 @@ def test_the_editor_opens_at_the_end_of_what_is_typed(tmp_path, monkeypatch):
     assert tui.editor_command("/tmp/x.md", "a") == ["code", "--wait", "/tmp/x.md"]
 
 
+@pytest.mark.windows
+def test_windows_editor_command_preserves_quoted_backslash_paths(monkeypatch):
+    monkeypatch.setattr(tui.os, "name", "nt")
+    executable = r"C:\Program Files\Editor\editor.exe"
+    document = r"C:\work tree\notes.md"
+    monkeypatch.setenv("VISUAL", f'"{executable}" --wait')
+    assert tui.editor_command(document, "draft") == [executable, "--wait", document]
+
+
 # ---- 9. the footer and shell mode ------------------------------------------------------------------------------------
 def footer(columns):
     area = tui.InputArea(host(footer_parts=lambda: ("gpt-6.1-sol · high", 0.42, "≈$1.23")), commands={}, files=None,
@@ -384,6 +414,179 @@ def test_the_footer_keeps_the_cost_and_the_hint_before_the_bar_and_shell_mode_ha
         area.input_window.content, area.buffer.document, 0, lambda i: i, frags, 80, 1))
     assert plain(shown.fragments) == "! ls" and shown.source_to_display(3) == 4
     assert area.input_window.get_line_prefix(0, 0) == []                  # the ! is the mark: no "! " before it
+
+
+# ---- idle redraws ----------------------------------------------------------------------------------------------------
+@pytest.mark.windows
+def test_input_area_avoids_idle_redraws_and_refreshes_when_a_flash_expires(monkeypatch):
+    timers = []
+
+    class Timer:
+        def __init__(self, seconds, callback):
+            self.seconds, self.callback, self.cancelled = seconds, callback, False
+
+        def start(self):
+            timers.append(self)
+
+        def cancel(self):
+            self.cancelled = True
+
+    monkeypatch.setattr(tui.threading, "Timer", Timer)
+    area = tui.InputArea(host(), commands={}, files=None, history=InMemoryHistory(), style=style.pt_style(DARK),
+                         input=create_pipe_input().__enter__(), output=Sized(80))
+    invalidations = []
+    area.app.invalidate = lambda: invalidations.append(True)
+
+    assert area.app.refresh_interval is None
+    area.flash("Copied", 2.0)
+    assert invalidations == [True] and timers[0].seconds == 2.0
+    timers[0].callback()
+    assert invalidations == [True, True]
+
+
+@pytest.mark.windows
+def test_ctrl_v_falls_back_to_text_when_pillow_is_missing(monkeypatch):
+    monkeypatch.setitem(sys.modules, "PIL", None)
+    monkeypatch.setattr(inputs.sys, "platform", "win32")
+    monkeypatch.setattr(tui, "_read_windows_clipboard", lambda: "first\r\nsecond")
+    input_host = host(paste_image=lambda: ui.Interactive.paste_image(object.__new__(ui.Interactive)),
+                      on_paste=lambda text: text,
+                      footer_parts=lambda: ("m", None, ""))
+    with create_pipe_input() as inp:
+        area = tui.InputArea(input_host, commands={}, files=None, history=InMemoryHistory(), style=style.pt_style(DARK),
+                             input=inp, output=DummyOutput())
+        result = []
+        thread = threading.Thread(target=lambda: result.append(area.read()), daemon=True)
+        thread.start()
+        wait_until(lambda: area.app.is_running, what="the input")
+        inp.send_text("\x16\r")
+        thread.join(5)
+        assert not thread.is_alive()
+    assert result == ["first\nsecond"]
+
+
+@pytest.mark.windows
+def test_backspace_on_empty_input_does_not_ring_the_terminal_bell():
+    class Output(DummyOutput):
+        def __init__(self):
+            self.bells = 0
+
+        def bell(self):
+            self.bells += 1
+
+    output = Output()
+    with create_pipe_input() as inp:
+        area = tui.InputArea(host(footer_parts=lambda: ("m", None, "")), commands={}, files=None,
+                             history=InMemoryHistory(), style=style.pt_style(DARK), input=inp, output=output)
+        result = []
+        thread = threading.Thread(target=lambda: result.append(area.read()), daemon=True)
+        thread.start()
+        wait_until(lambda: area.app.is_running, what="the input")
+        inp.send_text("\x7f\r")
+        thread.join(5)
+        assert not thread.is_alive()
+
+    assert result == [""]
+    assert output.bells == 0
+
+
+@pytest.mark.windows
+def test_ctrl_v_inserts_a_clipboard_image_before_reading_text(monkeypatch):
+    monkeypatch.setattr(tui, "_read_windows_clipboard", lambda: pytest.fail("image paste must not read text"))
+    input_host = host(paste_image=lambda: "[Image #1] ", footer_parts=lambda: ("m", None, ""))
+    with create_pipe_input() as inp:
+        area = tui.InputArea(input_host, commands={}, files=None, history=InMemoryHistory(), style=style.pt_style(DARK),
+                             input=inp, output=DummyOutput())
+        result = []
+        thread = threading.Thread(target=lambda: result.append(area.read()), daemon=True)
+        thread.start()
+        wait_until(lambda: area.app.is_running, what="the input")
+        inp.send_text("\x16\r")
+        thread.join(5)
+        assert not thread.is_alive()
+    assert result == ["[Image #1] "]
+
+
+@pytest.mark.windows
+def test_windows_clipboard_reader_normalizes_unicode_text(monkeypatch):
+    import ctypes
+
+    buffer = ctypes.create_unicode_buffer("first\r\nsecond")
+    pointer = ctypes.cast(buffer, ctypes.c_void_p).value
+    formats, closed = [], []
+
+    class Api:
+        def __init__(self, result):
+            self.result = result
+
+        def __call__(self, *args):
+            return self.result(*args) if callable(self.result) else self.result
+
+    kernel = SimpleNamespace(GetConsoleWindow=Api(0), GlobalLock=Api(pointer), GlobalUnlock=Api(1))
+    user = SimpleNamespace(OpenClipboard=Api(1), GetClipboardData=Api(1), CloseClipboard=Api(lambda: closed.append(1)))
+    user.GetClipboardData = Api(lambda format_: formats.append(format_) or 1)
+    monkeypatch.setattr(tui.os, "name", "nt")
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name, **_kwargs: {"kernel32": kernel, "user32": user}[name],
+                        raising=False)
+
+    assert tui._read_windows_clipboard() == "first\nsecond"
+    assert formats == [13] and closed == [1]
+
+
+@pytest.mark.windows
+def test_full_screen_exit_does_not_dump_the_conversation_to_scrollback(tmp_path, monkeypatch):
+    class Theme:
+        def __init__(self, *_args):
+            pass
+
+        def set_auto(self, _enabled):
+            pass
+
+        def close(self):
+            pass
+
+    class Output(DummyOutput):
+        def __init__(self):
+            self.actions = []
+
+        def enter_alternate_screen(self):
+            self.actions.clear()
+            self.actions.append("enter")
+
+        def enable_autowrap(self):
+            self.actions.append("wrap")
+
+        def show_cursor(self):
+            self.actions.append("cursor")
+
+        def quit_alternate_screen(self):
+            self.actions.append("leave")
+
+        def flush(self):
+            self.actions.append("flush")
+
+    monkeypatch.setattr(ui.auth, "home", lambda: tmp_path / "profile")
+    monkeypatch.setattr(ui.session, "load_settings", lambda: {})
+    monkeypatch.setattr(ui.connections, "saved_models", lambda _cfg: [])
+    monkeypatch.setattr(ui, "TerminalTheme", Theme)
+    output = io.StringIO()
+    terminal = Output()
+    monkeypatch.setattr(ui.sys, "stdout", output)
+    with create_pipe_input() as inp:
+        app = ui.Interactive(session.create(tmp_path / "sessions", interactive=True), tmp_path,
+                             console=Console(file=io.StringIO(), highlight=False), pt_input=inp, pt_output=terminal)
+        app.log = tui.ScreenLog()
+        app.log.lines.extend(["old conversation", "partial wrapped line"])
+        app.banner = lambda: None
+        app.refresh_models_later = lambda: None
+        app.follow_output = lambda: None
+        app.loop = lambda _patch_stdout: 0
+        assert app.run() == 0
+    assert "old conversation" not in output.getvalue()
+    assert "partial wrapped line" not in output.getvalue()
+    assert "Session saved" in output.getvalue()
+    assert "\x1b" not in output.getvalue()
+    assert terminal.actions == ["enter", "flush", "wrap", "cursor", "leave", "flush"]
 
 
 # ---- 10. Esc at once in a question ----------------------------------------------------------------------------------
@@ -522,22 +725,35 @@ def test_theme_auto_asks_the_terminal_at_every_start(tmp_path, monkeypatch):
 
 # ---- 15. small things ------------------------------------------------------------------------------------------------
 def test_undo_asks_with_keeping_the_files_first(tmp_path):
-    srv, drv = started(tmp_path, [[call("bash", 1, command="echo x > made.txt")], [say("made")]])
+    work = tmp_path / "project"
+    work.mkdir()
+    command = "Set-Content made.txt x" if command_shell.is_windows() else "echo x > made.txt"
+    srv, drv = started(work, [[call(command_shell.tool_name(), 1, command=command)], [say("made")]])
     try:
         drv.turn("make a file " + "with a long description " * 5)
         drv.send("/undo\r")
-        asked(drv, "Undo these changes?")
+        try:
+            asked(drv, "Undo these changes?")
+        except AssertionError:
+            drv.quit()
+            raise
         drv.send("\r")                                                     # Enter by habit keeps them
         said(drv, "Kept.")
-        assert (tmp_path / "made.txt").exists()
+        assert (work / "made.txt").exists()
         assert "…”" in drv.out                                            # the label says it was cut
         drv.quit()
     finally:
         srv.close()
 
 
+@pytest.mark.windows
 def test_ctrl_d_while_the_model_works_asks_in_a_flash_not_in_the_conversation(tmp_path):
-    srv, drv = started(tmp_path, [[call("bash", 1, command="echo $$ > pid; sleep 30")]])
+    if os.name == "nt":
+        marker = str(tmp_path / "pid").replace("'", "''")
+        command = f"[IO.File]::WriteAllText('{marker}', [string]$PID); Start-Sleep -Seconds 30"
+    else:
+        command = "echo $$ > pid; sleep 30"
+    srv, drv = started(tmp_path, [[call(command_shell.tool_name(), 1, command=command)]])
     try:
         drv.send("work\r")
         wait_until(lambda: (tmp_path / "pid").exists(), what="the command")
@@ -564,6 +780,7 @@ def test_resizing_while_scrolled_back_keeps_the_place():
     assert log.offset > 0 and top.split()[1] in log.plain(log.top)
 
 
+@pytest.mark.windows
 def test_folders_are_offered_after_an_at_sign(tmp_path):
     (tmp_path / "src" / "deep").mkdir(parents=True)
     (tmp_path / "src" / "deep" / "app.py").write_text("x")
@@ -572,12 +789,13 @@ def test_folders_are_offered_after_an_at_sign(tmp_path):
     assert "src/" in found and "src/deep/" in found and "src/deep/app.py" in found
 
 
+@pytest.mark.windows
 def test_the_history_puts_this_folders_messages_first(tmp_path):
     path = tmp_path / "history"
     inputs.ProjectHistory(str(path), tmp_path / "a").store_string("from a")
     inputs.ProjectHistory(str(path), tmp_path / "b").store_string("from b")
-    with open(path, "a") as f:
-        f.write("\n# 2025-01-01 00:00:00\n+old entry\n")                    # written before folders were kept
+    with open(path, "ab") as f:
+        f.write(b"\r\n# 2025-01-01 00:00:00\r\n+old entry\r\n")     # written before folders were kept
     assert list(inputs.ProjectHistory(str(path), tmp_path / "a").load_history_strings()) == [
         "from a", "old entry", "from b"]
 
@@ -791,7 +1009,7 @@ def test_commands_of_your_own_are_in_the_menu_and_send_their_text(tmp_path):
 
 def test_copy_takes_an_earlier_reply_or_a_code_block(tmp_path, monkeypatch):
     copied = []
-    monkeypatch.setattr(tui, "copy_to_clipboard", lambda text, output: copied.append(text))
+    monkeypatch.setattr(tui, "copy_to_clipboard", lambda text, output: copied.append(text) or True)
     srv, drv = started(tmp_path, [[say("first answer")],
                                   [say("Two ways:\n\n```python\nprint(1)\n```\n\nor\n\n```sh\necho 2\n```")]])
     try:
@@ -809,6 +1027,46 @@ def test_copy_takes_an_earlier_reply_or_a_code_block(tmp_path, monkeypatch):
     finally:
         srv.close()
     assert copied == ["first answer", "echo 2"]
+
+
+@pytest.mark.windows
+def test_copy_to_clipboard_prefers_the_native_windows_clipboard(monkeypatch):
+    copied, terminal = [], []
+    monkeypatch.setattr(tui.os, "name", "nt")
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+    monkeypatch.delenv("SSH_TTY", raising=False)
+    monkeypatch.setattr(tui, "_copy_windows_clipboard", lambda text: copied.append(text) or True)
+
+    class Output:
+        def write_raw(self, text):
+            terminal.append(text)
+
+        def flush(self):
+            pass
+
+    assert tui.copy_to_clipboard("строка", Output())
+    assert copied == ["строка"] and not terminal
+
+
+def test_copy_to_clipboard_uses_osc52_for_ssh(monkeypatch):
+    import base64
+    import shutil
+
+    terminal = []
+    monkeypatch.setattr(tui.os, "name", "nt")
+    monkeypatch.setenv("SSH_CONNECTION", "remote")
+    monkeypatch.setattr(tui, "_copy_windows_clipboard", lambda _text: pytest.fail("must leave the clipboard local"))
+    monkeypatch.setattr(shutil, "which", lambda _command: None)
+
+    class Output:
+        def write_raw(self, text):
+            terminal.append(text)
+
+        def flush(self):
+            pass
+
+    assert not tui.copy_to_clipboard("строка", Output())
+    assert terminal == ["\x1b]52;c;" + base64.b64encode("строка".encode()).decode() + "\x07"]
 
 
 def test_ctrl_r_searches_what_was_sent_while_the_model_works_and_ctrl_l_redraws(tmp_path):
@@ -844,6 +1102,7 @@ def test_leaving_says_the_tokens_and_the_cost(tmp_path):
     assert bye.startswith("Session saved · 1.0K in · 50 out") and "--resume" in bye
 
 
+@pytest.mark.windows
 def test_a_reply_stopped_midway_is_kept_for_the_model_as_in_the_browser(tmp_path):
     from test_web_server_extras import Stalls
     srv = Stalls()

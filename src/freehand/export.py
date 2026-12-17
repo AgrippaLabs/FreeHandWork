@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from freehand import __version__, session
+from freehand.runtime import shell as command_shell
 from freehand.runtime.agent import image_mime
 
 MAX_OUTPUT_LINES = 400
@@ -171,7 +172,7 @@ def bash_output(entry: dict[str, Any]) -> str:
     except (OSError, ValueError):
         return ""
     command = entry["args"].get("command")
-    prefix = f"$ {command}\n" if isinstance(command, str) else None
+    prefix = f"{command_shell.prompt(entry.get('tool'))}{command}\n" if isinstance(command, str) else None
     return text[len(prefix):] if prefix and text.startswith(prefix) else text.split("\n", 1)[-1]
 
 
@@ -302,7 +303,7 @@ def export_html(d: Path) -> str:
                        f'{html.escape(e["text"])}</pre></div>')
         elif k == "assistant":
             out.append(f'<div class="entry reply">{_md(e["text"])}</div>')
-        elif k == "bash":
+        elif command_shell.is_shell_tool(k):
             r = e.get("result") or {}
             command = str(e["args"].get("command") or e["args"].get("_truncated") or "")    # _truncated: unreadable
             ok = r.get("exit_code") == 0 and not r.get("killed")
@@ -312,9 +313,10 @@ def export_html(d: Path) -> str:
             if len(lines) > MAX_OUTPUT_LINES:
                 half = MAX_OUTPUT_LINES // 2
                 lines = lines[:half] + [f"… {len(lines) - MAX_OUTPUT_LINES} lines …"] + lines[-half:]
-            body = (f'<pre class="out"><code>$ {html.escape(command)}</code></pre>'
+            body = (f'<pre class="out"><code>{command_shell.prompt(k)}{html.escape(command)}</code></pre>'
                     + (f'<pre class="out">{html.escape(chr(10).join(lines))}</pre>' if lines else ""))
-            out.append('<div class="entry">' + _tool("" if ok else "bad", "Bash", command.splitlines()[0] if command else "",
+            out.append('<div class="entry">' + _tool("" if ok else "bad", command_shell.display_name(k),
+                                                     command.splitlines()[0] if command else "",
                                                      side, body) + "</div>")
         elif k == "apply_patch":
             r = e.get("result") or {}

@@ -1,4 +1,4 @@
-# Running Freehand in a container
+# Running FreeHandWork in a container
 
 Freehand has no sandbox: the model's commands run with your permissions (see the
 [security model](security.md)). When you work on a repository you do not trust, or want a task to
@@ -13,7 +13,9 @@ the model writes into the folder is there when you open it on your machine (revi
 
 ## The image
 
-Save this as `Dockerfile` in an empty folder:
+Use a clean, reviewed FreeHandWork source ZIP. Extract it, open the directory containing `pyproject.toml` and
+save this as `Dockerfile` there. Do not use a working directory containing secrets as the Docker build context.
+The image runs the Linux CLI with Bash, not the Windows managed runtime.
 
 ```dockerfile
 FROM python:3.12-slim
@@ -22,9 +24,9 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends git curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
-# Built from the source on GitHub; --build-arg FREEHAND_SPEC=<path or URL> picks another
-ARG FREEHAND_SPEC=git+https://github.com/microsoft/FreeHand
-RUN pip install --no-cache-dir "$FREEHAND_SPEC"
+COPY pyproject.toml README.md LICENSE THIRD_PARTY_NOTICES.md /opt/fhw/
+COPY src/freehand/ /opt/fhw/src/freehand/
+RUN python -m pip install --no-cache-dir /opt/fhw && freehand --version
 
 # Freehand's own home (sign-in, sessions, settings) lives in a volume, not in your home directory.
 ENV FREEHAND_HOME=/freehand-home
@@ -37,7 +39,13 @@ Add what your projects need to build and test (`nodejs`, `build-essential`, ...)
 the model does not have to install it on every run.
 
 ```bash
-docker build -t freehand .
+docker build -t freehandwork .
+```
+
+Run the examples below from the project you want to work on, not from the build directory.
+
+```bash
+cd /path/to/your/project
 ```
 
 ## Signing in
@@ -45,7 +53,7 @@ docker build -t freehand .
 **With an API key** (the simplest): pass it from your environment.
 
 ```bash
-docker run --rm -it -v "$PWD":/work -v freehand-home:/freehand-home -e OPENAI_API_KEY freehand
+docker run --rm -it -v "$PWD":/work -v freehand-home:/freehand-home -e OPENAI_API_KEY freehandwork
 ```
 
 Use `-e ANTHROPIC_API_KEY` and `--provider anthropic` for Claude, or the variable your gateway uses.
@@ -55,7 +63,7 @@ container. Sign in on your machine into a Freehand home kept only for the contai
 
 ```bash
 FREEHAND_HOME=~/.freehand-container freehand login
-docker run --rm -it -v "$PWD":/work -v ~/.freehand-container:/freehand-home freehand
+docker run --rm -it -v "$PWD":/work -v ~/.freehand-container:/freehand-home freehandwork
 ```
 
 Keep that folder for the container only: do not point an ordinary `freehand` session on your machine at it, since
@@ -66,9 +74,9 @@ the container can write to its settings (hooks among them).
 Everything after the image name goes to `freehand`:
 
 ```bash
-docker run --rm -it -v "$PWD":/work -v freehand-home:/freehand-home -e OPENAI_API_KEY freehand          # a session
-docker run --rm -it -v "$PWD":/work -v freehand-home:/freehand-home -e OPENAI_API_KEY freehand -c       # continue it
-docker run --rm -v "$PWD":/work -v freehand-home:/freehand-home -e OPENAI_API_KEY freehand -p "fix the failing test"
+docker run --rm -it -v "$PWD":/work -v freehand-home:/freehand-home -e OPENAI_API_KEY freehandwork          # a session
+docker run --rm -it -v "$PWD":/work -v freehand-home:/freehand-home -e OPENAI_API_KEY freehandwork -c       # continue it
+docker run --rm -v "$PWD":/work -v freehand-home:/freehand-home -e OPENAI_API_KEY freehandwork -p "fix the failing test"
 ```
 
 The sessions, the folder's trust answer and `/undo` snapshots stay in the `freehand-home` volume between runs.

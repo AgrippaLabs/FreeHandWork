@@ -16,13 +16,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterator
 
-try:
-    import fcntl
-except ImportError:
-    fcntl = None  # type: ignore[assignment]
-
 from freehand import modelmetadata
-from freehand.runtime import auth, imagefiles, providers
+from freehand.runtime import auth, filelock, imagefiles, osutil, providers, shell as command_shell
 from freehand.runtime.agent import DEFAULT_CONFIG, base_model
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
@@ -223,20 +218,12 @@ def _settings_lock() -> Iterator[None]:
     home = auth.home()
     home.mkdir(parents=True, exist_ok=True)
     with open(home / "config.lock", "a+") as f:
-        if fcntl:
-            fcntl.flock(f, fcntl.LOCK_EX)
-        try:
+        with filelock.lock_file(f):
             yield
-        finally:
-            if fcntl:
-                fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def _atomic_write_json(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
-    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    osutil.atomic_write_text(path, json.dumps(data, indent=1, ensure_ascii=False) + "\n")
 
 
 def write_settings(data: dict[str, Any]) -> None:
@@ -587,6 +574,9 @@ def create(cwd: Path | None, *, interactive: bool, overrides: dict[str, Any] | N
         cwd = (auth.home() / "workspaces" / sid).resolve()
         cwd.mkdir(parents=True)
     prompt = PROMPT.read_text(encoding="utf-8")
+    if command_shell.is_windows():
+        prompt = prompt.replace(
+            "Tool: bash.", "Tool: powershell.\nUse PowerShell syntax and Windows paths for commands.")
     prompt += DISPLAY_NOTE if web else ""
     (d / "prompt.md").write_text(prompt + (INTERACTIVE_NOTE if interactive else ""), encoding="utf-8")
     config = new_config(cwd, interactive=interactive, overrides=overrides)
@@ -753,17 +743,22 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
 def trash(d: Path) -> Path:
     """Take a session out of every list by moving it to trash/ under Freehand's home (as the web's delete does):
     not deleted, so a mistake can be undone by moving it back. Refused while a turn runs in it elsewhere."""
-    import fcntl
     # Taken even when no turn has made the lock file yet (a branch that never ran), and held until the folder has
     # moved: a turn starting meanwhile in another Freehand is refused instead of writing into it.
     (d / ".state").mkdir(exist_ok=True)
-    with open(d / ".state" / "session.lock", "a+") as f:
+    lock_path = filelock.session_lock_path(d, auth.home())
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "a+") as f:
         try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+            lock = filelock.lock_file(f, blocking=False)
+            lock.__enter__()
+        except (BlockingIOError, OSError):
             raise RuntimeError("the model is working in that session in another Freehand; stop it there "
                                "first") from None
-        return _move_to_trash(d)
+        try:
+            return _move_to_trash(d)
+        finally:
+            lock.__exit__(None, None, None)
 
 
 def _move_to_trash(d: Path) -> Path:
@@ -880,8 +875,8 @@ def export_markdown(d: Path, max_output_lines: int = 60) -> str:
             out += ["## Model", "", str(ev["text"]), ""]
         elif kind == "tool_call":
             args = export._args(str(ev.get("args") or ""), known)
-            if ev.get("tool") == "bash":
-                out += [f"{fence}console", f"$ {args.get('command', '')}"]
+            if command_shell.is_shell_tool(ev.get("tool")):
+                out += [f"{fence}console", f"{command_shell.prompt(ev.get('tool'))}{args.get('command', '')}"]
                 open_console = True
             elif ev.get("tool") == "apply_patch":
                 out += [f"{fence}diff", str(args.get("patch", "")).strip(), fence, ""]
@@ -889,7 +884,7 @@ def export_markdown(d: Path, max_output_lines: int = 60) -> str:
                 out += [f"**Finished:** {args.get('summary', '')}", ""]
             else:
                 out += [f"`{ev.get('tool')}` {json.dumps(args)}", ""]
-        elif kind == "tool_result" and ev.get("tool") == "bash":
+        elif kind == "tool_result" and command_shell.is_shell_tool(ev.get("tool")):
             if not open_console:
                 out += [f"{fence}console"]
             text = ""
@@ -938,12 +933,14 @@ def for_cwd(cwd: Path, interactive_only: bool = True) -> list[dict[str, Any]]:
 # Git run by Freehand itself in a folder nobody has looked at yet: a repository's own .git/config can name a command
 # (core.fsmonitor) that `git ls-files` or `git status` would run, so opening a folder would run code from it.
 GIT = ("git", "-c", "core.fsmonitor=false")
+_ROOT_UNSET = object()
 
 
 def git_root(cwd: Path) -> Path | None:
     try:
-        out = subprocess.run([*GIT, "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True,
-                             timeout=5)
+        out = command_shell.run_program([*GIT, "rev-parse", "--show-toplevel"], cwd=cwd,
+                                        stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                        encoding="utf-8", errors="replace", timeout=5)
     except (OSError, subprocess.SubprocessError):
         return None
     return Path(out.stdout.strip()) if out.returncode == 0 and out.stdout.strip() else None
@@ -971,10 +968,12 @@ def set_trust(cwd: Path, trusted: bool) -> None:
         write_settings(data)
 
 
-def project_files(cwd: Path) -> list[Path]:
+def project_files(cwd: Path, root: Path | None | object = _ROOT_UNSET) -> list[Path]:
     """AGENTS.md (or CLAUDE.md) from the repository root down to cwd, outermost first."""
     cwd = cwd.resolve()
-    root = git_root(cwd) or cwd
+    if root is _ROOT_UNSET:
+        root = git_root(cwd)
+    root = root or cwd
     dirs = [cwd] + [p for p in cwd.parents if root == p or root in p.parents]
     found = []
     for d in reversed(dirs):
@@ -985,13 +984,15 @@ def project_files(cwd: Path) -> list[Path]:
     return found
 
 
-def environment(cwd: Path) -> str:
+def environment(cwd: Path, root: Path | None | object = _ROOT_UNSET) -> str:
     system = platform.system()
     os_name = f"macOS {platform.mac_ver()[0]}" if system == "Darwin" else f"{system} {platform.release()}"
-    shell = Path(os.environ.get("SHELL") or "sh").name
-    lines = [f"cwd: {cwd}", f"os: {os_name} ({platform.machine()})", f"shell: {shell} (commands run in bash -lc)",
+    shell = "PowerShell (Windows PowerShell 5.1 or PowerShell 7)" if command_shell.is_windows() else (
+        f"{Path(os.environ.get('SHELL') or 'sh').name} (commands run in bash -lc)")
+    lines = [f"cwd: {cwd}", f"os: {os_name} ({platform.machine()})", f"shell: {shell}",
              f"date: {time.strftime('%Y-%m-%d')}"]
-    root = git_root(cwd)
+    if root is _ROOT_UNSET:
+        root = git_root(cwd)
     if root:
         lines.append(f"git repository: {root}")
     return "\n".join(lines)
@@ -1025,22 +1026,24 @@ def front_matter(text: str) -> dict[str, str]:
     return out
 
 
-def skill_dirs(cwd: Path, project: bool = True) -> list[Path]:
+def skill_dirs(cwd: Path, project: bool = True, root: Path | None | object = _ROOT_UNSET) -> list[Path]:
     """Where skills are looked for: the person's own, then (in a folder they trust) the repository's and cwd's."""
     dirs = [auth.home() / "skills"]
     if project:
         cwd = cwd.resolve()
-        for base in dict.fromkeys([git_root(cwd) or cwd, cwd]):
+        if root is _ROOT_UNSET:
+            root = git_root(cwd)
+        for base in dict.fromkeys([root or cwd, cwd]):
             dirs += [base / ".agents" / "skills", base / ".freehand" / "skills"]
     return dirs
 
 
-def skills(cwd: Path, project: bool = True) -> list[dict[str, str]]:
+def skills(cwd: Path, project: bool = True, root: Path | None | object = _ROOT_UNSET) -> list[dict[str, str]]:
     """Skills as the Agent Skills format has them: a directory with a SKILL.md that opens with a name and a
     description. One entry per name; a later directory (the project's) replaces an earlier one (the person's)."""
     found: dict[str, dict[str, str]] = {}
-    for root in skill_dirs(cwd, project):
-        for f in sorted(root.glob("*/SKILL.md")) if root.is_dir() else []:
+    for base in skill_dirs(cwd, project, root):
+        for f in sorted(base.glob("*/SKILL.md")) if base.is_dir() else []:
             try:
                 meta = front_matter(f.read_text(encoding="utf-8", errors="replace")[:8000])
             except OSError:
@@ -1063,15 +1066,16 @@ def context_block(cwd: Path, max_chars: int = 40000, project: bool = True,
     own AGENTS.md, the project's, where the skills are, and which MCP servers there are. *project* is False in a
     folder the person does not trust, whose AGENTS.md and skills are then left out.
     Nothing is added for what is not there, so a session without these files starts as it always did."""
-    parts = [f"<environment>\n{environment(cwd)}\n</environment>"]
+    root = git_root(cwd)
+    parts = [f"<environment>\n{environment(cwd, root)}\n</environment>"]
     mine = user_file()
     for f, tag in ([(mine, "user_instructions")] if mine else []) + [
-            (f, "project_instructions") for f in (project_files(cwd) if project else [])]:
+            (f, "project_instructions") for f in (project_files(cwd, root) if project else [])]:
         text = f.read_text(encoding="utf-8", errors="replace")
         if len(text) > max_chars:
             text = text[:max_chars] + f"\n…[truncated; full file: {f}]"
         parts.append(f'<{tag} path="{f}">\n{text.strip()}\n</{tag}>')
-    listed = [s for s in skills(cwd, project) if s["model_invocation"]]
+    listed = [s for s in skills(cwd, project, root) if s["model_invocation"]]
     if listed:
         rows = "\n".join(f"- {s['name']}: {s['description']} ({s['path']})" for s in listed)
         parts.append("<skills>\nInstructions the person keeps for particular kinds of task, one file each. Read a "
@@ -1093,6 +1097,10 @@ def own_command() -> str:
     found = shutil.which("freehand")
     if found and Path(found).resolve().parent == Path(sys.executable).parent:
         return "freehand"
+    if command_shell.is_windows():
+        executable = sys.executable
+        quoted = "'" + executable.replace("'", "''") + "'"
+        return "& " + quoted + ("" if getattr(sys, "frozen", False) else " -m freehand")
     if getattr(sys, "frozen", False):
         return shlex.quote(sys.executable)
     return f"{shlex.quote(sys.executable)} -m freehand"

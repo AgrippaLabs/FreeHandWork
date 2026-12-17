@@ -8,6 +8,8 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import pytest
+
 from fakes import FakeResponses, say, send_sse, stream_events
 from repl_driver import wait_until
 from test_server import Client
@@ -98,6 +100,7 @@ class Stalls:
         self.httpd.server_close()
 
 
+@pytest.mark.windows
 def test_a_reply_stopped_midway_is_kept_for_the_model_and_the_history(tmp_path, isolated_home):
     srv = Stalls()
     client = _client(tmp_path, srv.url)

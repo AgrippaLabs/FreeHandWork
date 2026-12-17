@@ -28,9 +28,11 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 try:
-    import fcntl
-except ImportError:  # Windows: refreshes are not serialized across processes
-    fcntl = None  # type: ignore[assignment]
+    from . import filelock
+    from . import osutil
+except ImportError:  # copied runtime: imported as the top-level module `auth`
+    import filelock
+    import osutil
 
 try:
     from .. import __version__ as _version
@@ -65,18 +67,20 @@ _PRIVATE_HOMES: set[str] = set()
 
 
 def home() -> Path:
-    """$FREEHAND_HOME (default ~/.freehand), kept private to its owner (0700) like ~/.ssh.
+    """$FREEHAND_HOME (default ~/.freehand), private on Unix through mode 0700.
 
     Everything under it (sessions, transcripts, traces, snapshots, logs) is written with the default umask, so the
-    directory itself is what keeps other local accounts out. A home created or left wider by an older version is
-    tightened the first time this process uses it."""
+    directory itself is what keeps other local accounts out. Windows inherits ACLs from the parent and does not
+    verify them here. A home created or left wider by an older version is tightened the first time this process uses
+    it on Unix."""
     path = Path(os.environ.get("FREEHAND_HOME") or (Path.home() / ".freehand"))
     key = str(path)
     if key not in _PRIVATE_HOMES:
         _PRIVATE_HOMES.add(key)
         with contextlib.suppress(OSError):
             path.mkdir(parents=True, exist_ok=True, mode=0o700)
-            if path.stat().st_mode & 0o077 and path.stat().st_uid == os.getuid():
+            if (os.name != "nt" and hasattr(os, "getuid") and path.stat().st_mode & 0o077
+                    and path.stat().st_uid == os.getuid()):
                 path.chmod(0o700)
     return path
 
@@ -145,15 +149,7 @@ class Store:
         return data
 
     def _write_private(self, path: Path, text: str) -> None:
-        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-        os.chmod(path, 0o600)
+        osutil.atomic_write_text(path, text, private=True, fsync=True)
 
     def save(self, data: dict[str, Any]) -> None:
         self._write_private(self.path, json.dumps(data, indent=1) + "\n")
@@ -207,14 +203,9 @@ class Store:
     def _locked(self) -> Iterator[None]:
         """Serialize refreshes across processes: refresh tokens rotate, and a race invalidates one of them."""
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with open(self.root / "auth.lock", "a") as f:
-            if fcntl:
-                fcntl.flock(f, fcntl.LOCK_EX)
-            try:
+        with open(self.root / "auth.lock", "a+") as f:
+            with filelock.lock_file(f):
                 yield
-            finally:
-                if fcntl:
-                    fcntl.flock(f, fcntl.LOCK_UN)
 
     def access_token(self, force_refresh: bool = False, timeout: float = 60) -> str:
         """A valid access token for the active account, refreshing it when it is near expiry (or when forced)."""

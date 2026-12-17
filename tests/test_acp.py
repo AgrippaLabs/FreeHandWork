@@ -13,6 +13,7 @@ import pytest
 
 from fakes import FakeResponses, call, say
 from freehand import session
+from freehand.runtime import shell as command_shell
 
 
 class Peer:
@@ -126,8 +127,12 @@ def test_initialize_validation_and_stdout(peers, tmp_path):
     assert not json.loads((session.sessions_dir() / sid / "config.json").read_text())["project_instructions"]
 
 
+@pytest.mark.windows
 def test_prompt_bash_stream_and_reload(peers, tmp_path):
-    srv = FakeResponses([[call("bash", 1, command="printf acp-demo > result.txt; printf running")],
+    tool = command_shell.tool_name()
+    command = ("[IO.File]::WriteAllText('result.txt', 'acp-demo'); Write-Output 'running'"
+               if command_shell.is_windows() else "printf acp-demo > result.txt; printf running")
+    srv = FakeResponses([[call(tool, 1, command=command)],
                          [say("Done ✓")], [say("Resumed")]])
     configure(srv)
     try:
@@ -153,9 +158,16 @@ def test_prompt_bash_stream_and_reload(peers, tmp_path):
         srv.close()
 
 
+@pytest.mark.windows
 def test_cancel_running_command_and_continue(peers, tmp_path):
-    command = "echo $$ > command.pid; printf started; sleep 20; touch should-not-exist"
-    srv = FakeResponses([[call("bash", 1, command=command)], [say("Again")]])
+    if os.name == "nt":
+        command = ("$child = Start-Process -FilePath powershell.exe "
+                   "-ArgumentList '-NoProfile -Command Start-Sleep -Seconds 20' -PassThru; "
+                   "$child.Id | Out-File -Encoding ASCII -NoNewline command.pid; "
+                   "Write-Output started; Start-Sleep -Seconds 20; Set-Content should-not-exist late")
+    else:
+        command = "echo $$ > command.pid; printf started; sleep 20; touch should-not-exist"
+    srv = FakeResponses([[call(command_shell.tool_name(), 1, command=command)], [say("Again")]])
     configure(srv)
     try:
         peer = peers()
@@ -163,17 +175,23 @@ def test_cancel_running_command_and_continue(peers, tmp_path):
         sid = peer.new(tmp_path)
         rid = peer.prompt(sid, "wait")
         peer.until(lambda m: m.get("params", {}).get("update", {}).get("sessionUpdate") == "tool_call")
-        peer.until(lambda m: any(c.get("content", {}).get("text") == "started"
+        peer.until(lambda m: any(c.get("content", {}).get("text", "").strip() == "started"
                                  for c in m.get("params", {}).get("update", {}).get("content", [])
                                  if isinstance(c, dict)))
-        pid = int((tmp_path / "command.pid").read_text())
-        os.kill(pid, 0)
+        pid = int((tmp_path / "command.pid").read_text(encoding="ascii"))
+        if os.name != "nt":
+            os.kill(pid, 0)
         busy = peer.response(peer.prompt(sid, "must not steer"))
         assert "error" in busy
         peer.send("session/cancel", {"sessionId": sid}, notification=True)
         assert peer.response(rid)["result"] == {"stopReason": "cancelled"}
-        with pytest.raises(ProcessLookupError):
-            os.kill(pid, 0)
+        if os.name == "nt":
+            out = subprocess.run(["tasklist.exe", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"],
+                                 capture_output=True, text=True, timeout=5).stdout
+            assert f'"{pid}"' not in out
+        else:
+            with pytest.raises(ProcessLookupError):
+                os.kill(pid, 0)
         assert not (tmp_path / "should-not-exist").exists()
         assert peer.response(peer.prompt(sid, "continue"))["result"]["stopReason"] == "end_turn"
     finally:

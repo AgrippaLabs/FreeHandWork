@@ -39,7 +39,7 @@ from freehand import (__version__, attachments, connections, export, mcp, modeli
                       workbench)
 from freehand.control import IMAGES_MAX, ControlError, Controller, history
 from freehand.html_preview import HTML_FILES, HTMLPreviews
-from freehand.runtime import auth, providers
+from freehand.runtime import auth, providers, shell as command_shell
 from freehand.runtime.agent import plan_signs
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -123,7 +123,7 @@ def linked_file(c: Controller, raw: str) -> Path:
     if raw.startswith(("//", "\\")) or any(ord(ch) < 32 for ch in raw):
         raise ApiError(400, "That is not a local file path.")
     workdir = Path(c.agent.cfg.get("workdir") or c.cwd).expanduser().resolve()
-    roots = {workdir, c.dir.resolve(), Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()}
+    roots = {workdir, c.dir.resolve(), Path(tempfile.gettempdir()).resolve()}
     try:
         path = Path(raw).expanduser()
         path = (path if path.is_absolute() else workdir / path).resolve()
@@ -692,8 +692,10 @@ class Hub:
         """Paths in *cwd* that match what was typed after an @, best first: git's own list where there is one."""
         try:
             # -z: without it Git quotes and escapes a name with non-ASCII bytes, a quote, a backslash or a tab
-            out = subprocess.run([*session.GIT, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                                 cwd=cwd, capture_output=True, encoding="utf-8", errors="replace", timeout=10)
+            out = command_shell.run_program(
+                [*session.GIT, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace",
+                timeout=10)
             names = [n for n in out.stdout.split("\0") if n] if out.returncode == 0 else None
         except (OSError, subprocess.TimeoutExpired):
             names = None

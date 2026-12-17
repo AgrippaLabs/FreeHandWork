@@ -1,13 +1,21 @@
 """Streaming, prompt caching, plan-usage errors and credentials, against fake servers."""
 from __future__ import annotations
 
+import json
+import ssl
+import sysconfig
+import threading
+import time
 import uuid
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
+from pathlib import Path
 
 import pytest
 
 from fakes import (FakeAuth, FakeResponses, call, say, load_runtime, make_session, meta, send_json, send_sse,
                    signed_in_store, stream_events)
+from freehand.runtime import providers
 from test_runtime import serve
 
 
@@ -258,3 +266,128 @@ def test_an_https_request_reaches_the_network_on_every_python():
     with pytest.raises(urllib.error.URLError) as failed:
         opener.open(f"https://127.0.0.1:{port}/v1/responses", timeout=5)
     assert isinstance(failed.value.reason, ConnectionRefusedError)
+
+
+@pytest.mark.windows
+def test_stream_reader_handles_fragmented_chunked_http(tmp_path):
+    events = stream_events(finish_response())
+    body = b"".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode() for event in events)
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            for piece in (body[:17], body[17:83], body[83:]):
+                size = f"{len(piece):X}\r\n".encode()
+                self.wfile.write(size[:1])
+                self.wfile.flush()
+                time.sleep(0.02)
+                self.wfile.write(size[1:] + piece + b"\r\n")
+                self.wfile.flush()
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
+            self.close_connection = True
+
+    server, url = serve(Handler)
+    agent = SimpleNamespace(user_agent="FreeHand test", cfg={}, _response_started=False, _resp=None,
+                            _cancel=threading.Event())
+    agent._set_abort = lambda fn: setattr(agent, "_abort", fn)
+    try:
+        response = providers._post(agent, url, {}, {"stream": True}, providers.read_stream)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert response["status"] == "completed"
+    assert response["output"][0]["content"][0]["text"] == "ok"
+
+
+@pytest.mark.windows
+def test_https_stream_reader_cancels_after_fragmented_chunk(monkeypatch):
+    certfile = Path(sysconfig.get_path("stdlib")) / "test" / "certdata" / "keycert.pem"
+    if not certfile.is_file():
+        pytest.skip("CPython's local TLS test certificate is unavailable")
+
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.load_cert_chain(str(certfile), str(certfile))
+    monkeypatch.setattr(providers.ssl, "_create_default_https_context", providers.ssl._create_unverified_context)
+    headers_sent = threading.Event()
+    chunk_sent = threading.Event()
+    release_server = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            headers_sent.set()
+            payload = b": keepalive\r\n"
+            frame = f"{len(payload):X}\r\n".encode() + payload + b"\r\n"
+            for piece in (frame[:1], frame[1:4], frame[4:8], frame[8:]):
+                self.wfile.write(piece)
+                self.wfile.flush()
+                time.sleep(0.02)
+            chunk_sent.set()
+            release_server.wait(4)
+            try:
+                self.wfile.write(b"0\r\n\r\n")
+                self.wfile.flush()
+            except OSError:
+                pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.socket = server_context.wrap_socket(server.socket, server_side=True)
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+    agent = SimpleNamespace(user_agent="FreeHand test", cfg={"stream_idle_timeout_ms": 5000},
+                            _response_started=False, _resp=None, _cancel=threading.Event())
+    agent._set_abort = lambda fn: setattr(agent, "_abort", fn)
+    result = {}
+    finished = threading.Event()
+
+    def request():
+        try:
+            result["response"] = providers._post(
+                agent, f"https://127.0.0.1:{server.server_address[1]}", {}, {"stream": True}, providers.read_stream)
+        except Exception as exc:
+            result["error"] = exc
+        finally:
+            finished.set()
+
+    request_thread = threading.Thread(target=request, daemon=True)
+    request_thread.start()
+    try:
+        assert headers_sent.wait(5)
+        assert chunk_sent.wait(5)
+        assert not finished.wait(0.2)
+        abort = getattr(agent, "_abort", None)
+        assert callable(abort)
+        started = time.monotonic()
+        agent._cancel.set()
+        abort()
+        request_thread.join(3)
+        assert not request_thread.is_alive()
+        assert time.monotonic() - started < 3
+        assert isinstance(result.get("error"), OSError)
+    finally:
+        release_server.set()
+        abort = getattr(agent, "_abort", None)
+        if callable(abort):
+            abort()
+        request_thread.join(3)
+        server.shutdown()
+        server.server_close()

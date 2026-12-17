@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Freehand does not work as documented
+description: Something in FreeHandWork does not work as documented
 labels: [bug]
 body:
   - type: markdown
@@ -26,7 +26,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Freehand version
+      label: FreeHandWork version
       description: Output of `freehand --version`
     validations:
       required: true

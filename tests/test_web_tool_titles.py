@@ -26,7 +26,7 @@ def test_description_is_the_step_title_and_click_or_keyboard_reveals_exact_sourc
     assert not page.eval(f"{STEP}.querySelector('.raw-command').checkVisibility()")
     assert "pytest" not in page.eval(f"{STEP}.querySelector('summary').textContent")
     assert page.eval(f"{STEP}.querySelector('.raw-command').textContent") == command
-    assert page.eval(f"{STEP}.querySelector('.raw-command').getAttribute('aria-label')") == "Bash command"
+    assert page.eval(f"{STEP}.querySelector('.raw-command').getAttribute('aria-label')") == "Shell command"
     ui.review_screenshots(page, "readable-work-titles")
     ui.click(page, "[data-kind=tool] > summary")
     page.wait_for(f"{STEP}.open")

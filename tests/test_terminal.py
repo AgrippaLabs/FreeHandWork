@@ -108,7 +108,7 @@ def test_the_welcome_is_the_logos_f_the_name_and_the_slogan(tmp_path, monkeypatc
     monkeypatch.setenv("OPENAI_API_KEY", "sk-in-the-environment")
     app = ui.Interactive(session.create(tmp_path, interactive=True), tmp_path, pt_output=DummyOutput())
     buf = io.StringIO()
-    app.print_banner(Console(file=buf, force_terminal=False, width=80))
+    app.print_banner(Console(file=buf, force_terminal=False, width=80, legacy_windows=False))
     lines = buf.getvalue().splitlines()
     assert len(lines) == len(brand.MARK) and all(get_cwidth(line) <= 80 for line in lines)
     assert all(mark in line for mark, line in zip(brand.MARK, lines))            # the f, a row each
@@ -116,6 +116,12 @@ def test_the_welcome_is_the_logos_f_the_name_and_the_slogan(tmp_path, monkeypatc
     assert "gpt-6.1-sol" in lines[4] and "sandbox" not in lines[4] and lines[5].strip()
     assert all(len(a) == len(b) and all((x == " ") == (y == " ") for x, y in zip(a, b))
                for a, b in zip(brand.MARK, brand.ALONG))                         # a place on the stroke for each cell
+
+    legacy = io.StringIO()
+    app.print_banner(Console(file=legacy, force_terminal=False, width=80, legacy_windows=True))
+    legacy_text = legacy.getvalue()
+    assert "Freehand" in legacy_text and "Give the model a freehand!" in legacy_text
+    assert not any(ch in legacy_text for row in brand.MARK for ch in row if ch != " ")
 
     quiet = brand.slogan(DARK)                                                   # grey and slanted: no rainbow text
     assert not quiet.spans and quiet.style.italic and quiet.style.color.triplet.hex == DARK["dim"].lower()
@@ -129,6 +135,29 @@ def test_the_welcome_is_the_logos_f_the_name_and_the_slogan(tmp_path, monkeypatc
     for text in (narrow.getvalue(), words):                                      # no room, or no braille: the words
         assert "Freehand" in text and "Give the model a freehand!" in text
         assert not any(ch in text for row in brand.MARK for ch in row if ch != " ")
+
+
+def test_the_logo_uses_braille_when_the_windows_console_font_supports_it(tmp_path, monkeypatch):
+    monkeypatch.delenv("WT_SESSION", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-in-the-environment")
+    app = ui.Interactive(session.create(tmp_path, interactive=True), tmp_path, pt_output=DummyOutput())
+    for legacy_windows in (True, False):
+        for font_support in (True, False, None):
+            monkeypatch.setattr(ui, "_windows_console_supports_braille", lambda: font_support)
+            buf = io.StringIO()
+            console = Console(file=buf, force_terminal=True, width=80, legacy_windows=legacy_windows)
+            app.print_banner(console)
+            shown = any(ch in buf.getvalue() for row in brand.MARK for ch in row if ch != " ")
+            expected = font_support if font_support is not None else not legacy_windows
+            assert shown is expected
+
+
+def test_the_screen_log_keeps_the_real_terminal_encoding():
+    log = tui.ScreenLog(encoding="cp1251")
+    assert log.encoding == "cp1251"
+    console = Console(file=log, force_terminal=True, legacy_windows=False)
+    assert console.options.ascii_only
+    assert not ui._can_draw_braille(console)
 
 
 # ---- what a turn leaves on screen -------------------------------------------------------------------------------- #
@@ -505,7 +534,7 @@ def test_the_chatgpt_link_stands_alone_on_its_lines_and_ssh_says_how_to_come_bac
         assert open_browser is not None and open_browser(url) is None      # no browser on the remote machine
         raise auth.AuthError("stopped by the test")
     monkeypatch.setattr(auth, "login", fake_login)
-    monkeypatch.setattr(ui.tui, "copy_to_clipboard", lambda text, output: copied.append(text))
+    monkeypatch.setattr(ui.tui, "copy_to_clipboard", lambda text, output: copied.append(text) or True)
     monkeypatch.setenv("SSH_CONNECTION", "10.0.0.2 50000 10.0.0.3 22")
     copied = []
     drv = Session(session.create(tmp_path, interactive=True), tmp_path)
@@ -689,7 +718,7 @@ def test_diff_shows_what_the_files_changed_since_the_last_message(tmp_path):
 
 def test_copy_puts_the_models_last_reply_on_the_clipboard(tmp_path, monkeypatch):
     copied = []
-    monkeypatch.setattr(tui, "copy_to_clipboard", lambda text, output: copied.append(text))   # not the real one
+    monkeypatch.setattr(tui, "copy_to_clipboard", lambda text, output: copied.append(text) or True)  # not the real one
     srv = FakeResponses([[say("Let me look."), call("bash", 1, command="echo hi")], [say("The **answer** is 42.")]])
     try:
         session.save_setting("api_base", srv.url)

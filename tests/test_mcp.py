@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from freehand import cli, mcp, session
+from freehand.runtime import shell as command_shell
 
 STDIO_SERVER = r'''
 import json, os, sys
@@ -174,17 +175,22 @@ def test_a_session_is_told_the_servers_names_and_how_bash_reaches_them(tmp_path)
     session.save_setting("mcp_servers", {"files": {"command": "x"}, "docs": {"url": "http://y"}, "broken": {}})
     block = session.context_block(tmp_path)
     assert "<mcp_servers>" in block and "\n- files\n- docs\n</mcp_servers>" in block and "broken" not in block
-    assert f"`{session.own_command()} mcp call <server> <tool> '<JSON arguments>'`" in block
+    call = (f"`'<JSON>' | {session.own_command()} mcp call <server> <tool> -`" if command_shell.is_windows() else
+            f"`{session.own_command()} mcp call <server> <tool> '<JSON arguments>'`")
+    assert call in block
     assert "<mcp_servers>" in session.context_block(tmp_path, project=False)  # the person's own, whatever the folder
 
 
+@pytest.mark.windows
 def test_the_model_reaches_a_server_with_a_command(stdio_server, tmp_path):
     from fakes import FakeResponses, call, say
     from freehand import control
     work = tmp_path / "work"
     work.mkdir()
-    command = session.own_command() + """ mcp call files echo '{"text": "from the model"}'"""
-    srv = FakeResponses([[call("bash", 1, command=command)], [say("Called it.")]])
+    command = (f"$json = '{{\"text\": \"from the model\"}}'; $json | {session.own_command()} "
+               "mcp call files echo -" if command_shell.is_windows() else
+               session.own_command() + " mcp call files echo '{\"text\": \"from the model\"}'")
+    srv = FakeResponses([[call(command_shell.tool_name(), 1, command=command)], [say("Called it.")]])
     try:
         session.save_setting("api_base", srv.url)
         session.set_trust(work, True)
@@ -196,8 +202,9 @@ def test_the_model_reaches_a_server_with_a_command(stdio_server, tmp_path):
         srv.close()
     first = srv.requests[0]["input"][0]["content"][0]["text"]
     assert "<mcp_servers>" in first and "\n- files\n" in first
-    assert [t["name"] for t in srv.requests[0]["tools"]] == ["bash"]          # no tool was added
+    assert [t["name"] for t in srv.requests[0]["tools"]] == [command_shell.tool_name()]  # no tool was added
     output = next(i["output"] for i in srv.requests[1]["input"] if i.get("type") == "function_call_output")
+    output = output.replace("\r\n", "\n")
     assert output.startswith("from the model | roots: -32601 | token: secret-1\n[exit 0")
 
 

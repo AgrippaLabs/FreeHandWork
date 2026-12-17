@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from freehand import session
+from freehand.runtime import shell as command_shell
 
 EVENTS = ("on_session_start", "pre_bash", "post_bash", "post_turn")
 DEFAULT_TIMEOUT_S = 15.0
@@ -79,11 +80,18 @@ def run_event(event: str, payload: dict[str, Any], cwd: Path | None = None, *, b
                     tempfile.TemporaryFile() as stderr:
                 stdin.write(body)
                 stdin.seek(0)
-                done = subprocess.run(
-                    spec["command"], shell=True, stdin=stdin, stdout=stdout, stderr=stderr,
-                    timeout=spec["timeout_s"], cwd=str(cwd) if cwd and cwd.is_dir() else None,
+                proc = command_shell.start(
+                    spec["command"], stdin=stdin, stdout=stdout, stderr=stderr,
+                    cwd=str(cwd) if cwd and cwd.is_dir() else None,
                 )
-                reason = _hook_reason(stderr, stdout) if blocking and done.returncode != 0 else ""
+                try:
+                    status = proc.wait(timeout=spec["timeout_s"])
+                except subprocess.TimeoutExpired:
+                    command_shell.stop_process_tree(proc)
+                    raise
+                finally:
+                    command_shell.release(proc)
+                reason = _hook_reason(stderr, stdout) if blocking and status != 0 else ""
         except subprocess.TimeoutExpired:
             if blocking:
                 return f"hook timed out after {spec['timeout_s']:g}s"
@@ -92,8 +100,8 @@ def run_event(event: str, payload: dict[str, Any], cwd: Path | None = None, *, b
             if blocking:
                 return f"hook could not run ({exc})"
             continue
-        if blocking and done.returncode != 0:
-            return reason or f"hook exited with status {done.returncode}"
+        if blocking and status != 0:
+            return reason or f"hook exited with status {status}"
     return None
 
 

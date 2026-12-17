@@ -1,18 +1,18 @@
 {
-  "name": "freehand-desktop",
-  "productName": "Freehand",
+  "name": "freehandwork-preview",
+  "productName": "FreeHandWork Preview",
   "version": "0.1.5",
   "description": "A local-first AI workbench with a bundled Freehand CLI.",
-  "homepage": "https://github.com/microsoft/FreeHand",
+  "homepage": "https://github.com/AgrippaLabs/FreeHandWork",
   "license": "MIT",
   "private": true,
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "smoke": "FREEHAND_DESKTOP_SMOKE=1 electron .",
+    "smoke": "node scripts/smoke.js",
     "app": "npm run bundle:cli && node scripts/dev-app.js",
-    "dist": "npm run bundle:cli && electron-builder",
-    "bundle:cli": "sh scripts/bundle-cli.sh",
+    "dist": "npm run bundle:cli && electron-builder --publish never",
+    "bundle:cli": "node scripts/bundle-cli.js",
     "test:build-deps": "node ../tests/desktop_build_dependencies.js",
     "test:updates": "node ../tests/desktop_updates.js && node ../tests/desktop_release_updates.js"
   },
@@ -22,7 +22,7 @@
     "js-yaml": "^4.3.2"
   },
   "build": {
-    "appId": "com.microsoft.freehand",
+    "appId": "org.freehandwork.preview",
     "files": [
       "main.js",
       "preload.js",
@@ -50,12 +50,23 @@
     "linux": {
       "icon": "build/icon.png",
       "category": "Development",
-      "maintainer": "Microsoft Corporation",
+      "maintainer": "FreeHandWork maintainers",
       "target": [
         "AppImage",
         "deb",
         "rpm"
       ]
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "target": ["nsis"],
+      "artifactName": "FreeHandWork-Preview-${version}.${ext}",
+      "verifyUpdateCodeSignature": false
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true
     },
     "extraResources": [
       {
@@ -66,21 +77,13 @@
         ]
       }
     ],
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "microsoft",
-        "repo": "FreeHand",
-        "releaseType": "draft",
-        "channel": "latest"
-      }
-    ]
+    "publish": null
   },
   "dependencies": {
     "electron-updater": "^6.6.2",
     "semver": "^7.8.6"
   },
-  "author": "Microsoft Corporation",
+  "author": "FreeHandWork maintainers",
   "overrides": {
     "minimatch@>=7 <11.0.1": "^11.0.10",
     "semver@>=7 <7.8.6": "$semver",
@@ -89,6 +92,6 @@
   "engines": {
     "node": ">=22.12.0"
   },
-  "freehandUpdateChannel": "preview",
+  "freehandUpdateChannel": null,
   "freehandMacSigned": false
 }

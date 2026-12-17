@@ -1,17 +1,22 @@
 """The arrow-key picker, pasted text and images, the clipboard, Markdown without padding, and the HTML export."""
 from __future__ import annotations
 
+import html
 import io
 import re
 import subprocess
 import sys
 
+import pytest
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 from rich.console import Console
 
 from fakes import FakeResponses, call, say
 from freehand import export, inputs, session, style, tui, ui
+from freehand.runtime import shell as command_shell
+
+pytestmark = pytest.mark.windows
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 STYLE = style.pt_style(style.PALETTES["dark"])
@@ -61,6 +66,43 @@ def test_clipboard_image_on_macos(monkeypatch):
     assert inputs.clipboard_image() is None
 
 
+def test_clipboard_image_on_windows_is_encoded_as_png(monkeypatch):
+    from types import SimpleNamespace
+
+    class FakeImage:
+        width, height = 2, 1
+
+        def convert(self, mode):
+            assert mode == "RGBA"
+            return self
+
+        def save(self, output, *, format):
+            assert format == "PNG"
+            output.write(PNG)
+
+    image = FakeImage()
+    image_grab = SimpleNamespace(grabclipboard=lambda: image)
+    fake_pil = SimpleNamespace(Image=SimpleNamespace(Image=FakeImage), ImageGrab=image_grab)
+    monkeypatch.setitem(sys.modules, "PIL", fake_pil)
+    monkeypatch.setattr(inputs.sys, "platform", "win32")
+
+    assert inputs.clipboard_image() == PNG
+    monkeypatch.setattr(image_grab, "grabclipboard", lambda: ["C:/Pictures/shot.png"])
+    assert inputs.clipboard_image() is None
+    large_image = FakeImage()
+    large_image.width = 8000
+    large_image.height = 6000
+    monkeypatch.setattr(image_grab, "grabclipboard", lambda: large_image)
+    assert inputs.clipboard_image() is None
+
+
+def test_clipboard_image_without_pillow_on_windows_returns_none(monkeypatch):
+    monkeypatch.setitem(sys.modules, "PIL", None)
+    monkeypatch.setattr(inputs.sys, "platform", "win32")
+
+    assert inputs.clipboard_image() is None
+
+
 def test_replies_have_no_padding_around_them():
     buf = io.StringIO()
     r = ui.Renderer(Console(file=buf, force_terminal=False, width=60))
@@ -72,7 +114,9 @@ def test_replies_have_no_padding_around_them():
 
 
 def test_html_export_has_messages_commands_output_and_images(tmp_path):
-    srv = FakeResponses([[say("Let me check."), call("bash", 1, command="echo from-the-command")], [say("All **good**.")]])
+    command = "Write-Output 'from-the-command'" if command_shell.is_windows() else "echo from-the-command"
+    srv = FakeResponses([[say("Let me check."), call(command_shell.tool_name(), 1, command=command)],
+                         [say("All **good**.")]])
     try:
         session.save_setting("api_base", srv.url)
         d = session.create(tmp_path, interactive=True)
@@ -83,7 +127,8 @@ def test_html_export_has_messages_commands_output_and_images(tmp_path):
     page = export.export_html(d)
     assert page.startswith("<!doctype html>") and "what is &lt;here&gt;?" in page
     assert "Let me check." in page and "<strong>good</strong>" in page
-    assert "echo from-the-command" in page and "from-the-command\n" not in page.split("<code>")[0]
+    assert html.escape(command) in page and "from-the-command\n" not in page.split("<code>")[0]
+    assert command_shell.display_name() in page
     assert re.search(r"<pre class=\"out\">from-the-command</pre>", page)
     assert "data:image/png;base64," in page and "Model calls" in page
 

@@ -5,7 +5,7 @@ boundary around Freehand, and inside it every decision is the model's.
 
 - **Commands run as you.** Every command the model runs can read and write any file your account can, use the
   network, and use your credentials (SSH keys, git, cloud CLIs). Nothing asks first, in the terminal, the browser or a
-  headless run or an ACP client. A `pre_bash` hook in `~/.freehand/config.json` sees each command first and can
+  headless run or an ACP client. A `pre_bash` hook in `~/.freehand/config.json` sees each shell command first and can
   refuse it.
 - **For code you do not trust, use a container or a VM.** [container.md](container.md) has a Dockerfile
   and the commands to run Freehand in it on your project, signed in, without the rest of your home directory.

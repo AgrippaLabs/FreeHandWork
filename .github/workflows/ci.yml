@@ -57,6 +57,64 @@ jobs:
       - name: Build wheel and source distribution
         run: uv build
 
+  windows-native:
+    name: Windows Native (Python 3.12)
+    needs: [scope, quality]
+    if: needs.scope.outputs.full == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - name: Check stdlib runtime on Python 3.9
+        shell: pwsh
+        run: |
+          $code = "import sys; sys.path.insert(0, 'src/freehand/runtime'); " +
+                  "import agent, providers, auth, shellenv, wsclient, calltrace, shell, win32"
+          uv run --no-project --python 3.9 python -I -c $code
+      - run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+      - run: .\.venv\Scripts\freehand.exe --version
+      - name: Verify install and uninstall in PowerShell 7
+        shell: pwsh
+        run: |
+          & .\install.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Freehand installation failed in PowerShell 7." }
+          & .\.venv\Scripts\freehand.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "Freehand failed to launch after the PowerShell 7 install." }
+          & .\uninstall.ps1
+      - run: uv sync --locked --extra dev --python 3.12
+      - run: uv run --no-sync pyflakes src tests .github/scripts
+      - run: uv run --no-sync python -m freehand --version
+      - name: Run the marked native Windows suite
+        run: uv run --no-sync pytest -q --suite=windows
+      - run: npm ci
+        working-directory: desktop
+      - run: uv run --no-sync python ../.github/scripts/npm_audit.py
+        working-directory: desktop
+      - run: npm run test:build-deps
+        working-directory: desktop
+      - run: npm run test:updates
+        working-directory: desktop
+      - name: Build the native Windows desktop installer
+        run: npm run dist
+        working-directory: desktop
+      - name: Verify the Windows installer and bundled CLI
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          $version = (Get-Content package.json | ConvertFrom-Json).version
+          $installer = Join-Path "dist" "FreeHandWork-Preview-$version.exe"
+          if (-not (Test-Path -LiteralPath $installer)) { throw "Missing NSIS installer: $installer" }
+          $cli = Join-Path "dist\win-unpacked\resources\freehand" "freehand.exe"
+          if (-not (Test-Path -LiteralPath $cli)) { throw "Missing bundled CLI: $cli" }
+          & $cli --version
+          if ($LASTEXITCODE -ne 0) { throw "The bundled Windows CLI failed its version smoke check." }
+
   core:
     name: Core (${{ matrix.os }}, Python ${{ matrix.python }})
     needs: [scope, quality]
@@ -183,7 +241,7 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [scope, quality, core, browser, runtime-python39, install-script, desktop-dependencies]
+    needs: [scope, quality, windows-native, core, browser, runtime-python39, install-script, desktop-dependencies]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

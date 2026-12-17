@@ -59,8 +59,13 @@ def problems(report, lock, today, level='moderate'):
     return out
 
 
+def npm_executable(platform):
+    """Return npm's executable name for the host platform."""
+    return 'npm.cmd' if platform == 'win32' else 'npm'
+
+
 def main(cwd='.'):
-    run = subprocess.run(['npm', 'audit', '--json'], cwd=cwd, capture_output=True, text=True)
+    run = subprocess.run([npm_executable(sys.platform), 'audit', '--json'], cwd=cwd, capture_output=True, text=True)
     try:
         report = json.loads(run.stdout)
     except ValueError:

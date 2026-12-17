@@ -12,12 +12,14 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 authors = [{ name = "Microsoft Corporation" }]
+maintainers = [{ name = "whiteengineer" }, { name = "dedengineer" }]
 keywords = ["agent", "coding-agent", "llm", "cli", "chatgpt", "openai", "anthropic", "claude"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Intended Audience :: Developers",
     "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Topic :: Software Development",
@@ -34,8 +36,9 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/microsoft/FreeHand"
-Issues = "https://github.com/microsoft/FreeHand/issues"
+Homepage = "https://github.com/AgrippaLabs/FreeHandWork"
+Issues = "https://github.com/AgrippaLabs/FreeHandWork/issues"
+Upstream = "https://github.com/microsoft/FreeHand"
 
 [project.scripts]
 freehand = "freehand.cli:main"
@@ -57,4 +60,7 @@ freehand = ["prompt.md", "model-icons.json", "model-icons.LICENSE", "model-metad
 [tool.pytest.ini_options]
 pythonpath = ["src", "tests"]
 testpaths = ["tests"]
-markers = ["browser: requires a real Chrome/Chromium process"]
+markers = [
+    "browser: requires a real Chrome/Chromium process",
+    "windows: native Windows shell, process, clipboard, or terminal coverage",
+]

@@ -9,7 +9,8 @@ import subprocess
 import sys
 
 
-CHECKS = ('scope', 'quality', 'core', 'browser', 'runtime-python39', 'install-script', 'desktop-dependencies')
+CHECKS = ('scope', 'quality', 'windows-native', 'core', 'browser', 'runtime-python39', 'install-script',
+          'desktop-dependencies')
 
 
 def documentation(path):

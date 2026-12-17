@@ -1,5 +1,6 @@
 // Exercise the builder's actual glob consumers: a security override must not silently change packaged files.
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const path = require("node:path");
 const { createRequire } = require("node:module");
 const root = path.resolve(__dirname, "..", "desktop");
@@ -8,6 +9,17 @@ const builderRequire = createRequire(desktopRequire.resolve("app-builder-lib"));
 const universalRequire = createRequire(builderRequire.resolve("@electron/universal"));
 const { FileMatcher } = builderRequire("./fileMatcher");
 const config = desktopRequire("./package.json");
+
+assert.ok(config.build.win.target.includes("nsis"));
+assert.equal(config.build.win.artifactName, "FreeHandWork-Preview-${version}.${ext}");
+assert.equal(config.build.win.verifyUpdateCodeSignature, false);
+assert.equal(config.build.nsis.oneClick, true);
+assert.equal(config.build.nsis.perMachine, false);
+assert.equal(config.scripts["bundle:cli"], "node scripts/bundle-cli.js");
+assert.equal(config.scripts.smoke, "node scripts/smoke.js");
+assert.ok(fs.existsSync(path.join(root, "scripts", "bundle-cli.js")));
+assert.ok(fs.existsSync(path.join(root, "scripts", "smoke.js")));
+assert.ok(fs.existsSync(path.join(root, "scripts", "build-release.js")));
 
 const files = new FileMatcher(root, "/unused-output", (value) => value, config.build.files).createFilter();
 const stat = { isDirectory: () => false };
@@ -49,7 +61,7 @@ async function validateLinuxPackageMetadata() {
       name: config.name,
       maintainer: config.author,
       vendor: config.author,
-      url: "https://github.com/microsoft/FreeHand",
+      url: "https://github.com/AgrippaLabs/FreeHandWork",
     });
   }
 }

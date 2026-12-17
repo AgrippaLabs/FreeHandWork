@@ -12,6 +12,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+pytestmark = pytest.mark.windows
+
 from freehand import acp_mcp, mcp, session
 
 
@@ -47,9 +49,11 @@ def http_server(label, *, slow=False, fail=False):
             self.send_response(200)
             self.send_header("Mcp-Session-Id", label)
             self.send_header("Content-Type", "text/event-stream" if method == "tools/call" else "application/json")
-            self.end_headers()
             body = json.dumps(answer)
-            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            # A cancelled tools/call can disconnect before even the buffered headers are flushed.
+            cancelled = slow and method == "tools/call" and release.is_set()
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError) if cancelled else contextlib.nullcontext():
+                self.end_headers()
                 self.wfile.write((f"data: {body}\n\n" if method == "tools/call" else body).encode())
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -79,6 +83,9 @@ def test_two_sessions_same_name_http_auth_and_session_ids_are_isolated(tmp_path,
         b1 = acp_mcp.Broker(one, acp_mcp.validate([spec1], tmp_path))
         b2 = acp_mcp.Broker(two, acp_mcp.validate([spec2], tmp_path))
         try:
+            if os.name == "nt":
+                assert b1.endpoint.startswith("tcp://127.0.0.1:")
+                assert b2.endpoint.startswith("tcp://127.0.0.1:")
             with remote(one) as c1, remote(two) as c2:
                 assert c1.tools()[0]["name"] == "echo"
                 assert c2.tools()[0]["name"] == "echo"
@@ -90,7 +97,7 @@ def test_two_sessions_same_name_http_auth_and_session_ids_are_isolated(tmp_path,
                 assert seen[-1][1]["Mcp-Session-Id"] == label
                 assert seen[-1][1]["Mcp-Protocol-Version"] == "2025-03-26"
                 for path in directory.rglob("*"):
-                    if path.is_file():
+                    if path.is_file() and not path.name.endswith(".lock"):
                         text = path.read_text()
                         assert secret1 not in text and secret2 not in text
             assert not session.settings_path().exists()
@@ -176,14 +183,15 @@ for line in sys.stdin:
     finally:
         b.close()
     assert proc.poll() is not None
-    for _ in range(50):
-        try:
-            os.kill(child, 0)
-        except ProcessLookupError:
-            break
-        time.sleep(.02)
-    else:
-        pytest.fail("MCP subprocess outlived its session")
+    if os.name != "nt":
+        for _ in range(50):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(.02)
+        else:
+            pytest.fail("MCP subprocess outlived its session")
 
 
 @pytest.mark.parametrize("spec", [
@@ -248,7 +256,7 @@ def test_failed_broker_setup_releases_lease_and_private_socket(tmp_path, monkeyp
         return root
 
     def fail_marker(path, data):
-        if str(path).endswith(acp_mcp.MARKER):
+        if path.name == "acp-mcp.json":
             raise OSError("disk write failed")
         original_write(path, data)
 

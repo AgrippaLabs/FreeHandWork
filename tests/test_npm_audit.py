@@ -75,6 +75,11 @@ def test_a_missing_or_failed_report_fails_closed(bad):
     assert audit.problems(bad, lock(), TODAY)[0].startswith('npm audit did not return a report')
 
 
+def test_npm_executable_matches_the_host_platform():
+    assert audit.npm_executable('win32') == 'npm.cmd'
+    assert audit.npm_executable('linux') == 'npm'
+
+
 def test_main_fails_when_npm_prints_no_json(tmp_path, monkeypatch, capsys):
     (tmp_path / 'package-lock.json').write_text(json.dumps(lock()))
     monkeypatch.setattr(subprocess, 'run', lambda *a, **k: SimpleNamespace(stdout='', stderr='network down'))

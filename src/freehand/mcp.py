@@ -1,7 +1,7 @@
 """MCP servers, reached from the command line: `freehand mcp tools <server>`, `freehand mcp call <server> <tool>`.
 
-Freehand gives the model one tool, bash, and that does not change here. A session whose person has set up MCP
-servers is told their names and these two commands in its first message; the model lists a server's tools when it
+Freehand gives the model one shell tool. A session whose person has set up MCP servers is told their names and the
+commands to inspect and call them in its first message; the model lists a server's tools when it
 wants them and calls one like any other command. No tool schema is in the context until the model asks for it.
 
 Servers are named under "mcp_servers" in ~/.freehand/config.json:
@@ -35,6 +35,8 @@ import urllib.request
 from collections import deque
 from pathlib import Path
 from typing import Any
+
+from freehand.runtime import shell as command_shell
 
 from freehand import __version__
 from freehand.runtime import auth, pylaunch
@@ -85,8 +87,8 @@ class Stdio:
         env = {**os.environ, **{str(k): value(v) for k, v in (spec.get("env") or {}).items()}}
         argv = [str(spec["command"]), *map(str, spec.get("args") or [])]
         try:
-            self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                         env=env, cwd=spec.get("cwd") or None)
+            self.proc = command_shell.start_program(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                    stderr=subprocess.PIPE, env=env, cwd=spec.get("cwd") or None)
         except OSError as exc:
             raise McpError(f"could not start `{' '.join(argv)}` ({exc.strerror or exc})") from None
         self.inbox: queue.Queue[Any] = queue.Queue()
@@ -148,12 +150,17 @@ class Stdio:
         return message
 
     def close(self) -> None:
-        try:
-            if self.proc.stdin:
+        if self.proc.stdin:
+            try:
                 self.proc.stdin.close()
+            except OSError:
+                pass
+        try:
             self.proc.wait(3)
-        except (OSError, subprocess.TimeoutExpired):
-            self.proc.kill()
+        except subprocess.TimeoutExpired:
+            command_shell.stop_process_tree(self.proc)
+        finally:
+            command_shell.release(self.proc)
 
 
 class Http:
@@ -462,7 +469,7 @@ class PersistentClient:
                    else pylaunch.module_command("freehand", "mcp", "_daemon", self.name))
         subprocess.Popen(command, env=pylaunch.child_env(),
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
+                         **command_shell.process_group_kwargs())
         deadline = time.time() + min(15.0, self.timeout)
         while time.time() < deadline:
             if self.sock.exists():
@@ -535,8 +542,16 @@ def result_text(result: dict[str, Any], save_dir: Path | None = None) -> str:
 
 
 def note(names: list[str], command: str) -> str:
-    """What a session's first message says about the servers: their names, and how bash reaches them."""
-    return ("<mcp_servers>\nMCP servers the person has set up, reached from bash: "
-            f"`{command} tools <server>` lists a server's tools, `{command} tools <server> <tool>` shows one with its "
-            f"input schema, and `{command} call <server> <tool> '<JSON arguments>'` calls it.\n"
+    """What a session's first message says about servers and the active shell."""
+    if command_shell.is_windows():
+        usage = (f"`{command} tools <server>` lists tools, `{command} tools <server> <tool>` shows the schema, and "
+                 f"`'<JSON>' | {command} call <server> <tool> -` calls one. Pipe JSON on stdin so Windows PowerShell "
+                 "5.1 preserves spaces and UTF-8 when passing arguments to native programs.")
+        shell_name = "PowerShell"
+    else:
+        usage = (f"`{command} tools <server>` lists tools, `{command} tools <server> <tool>` shows the schema, and "
+                 f"`{command} call <server> <tool> '<JSON arguments>'` calls one.")
+        shell_name = "bash"
+    return (f"<mcp_servers>\nMCP servers the person has set up, reached from {shell_name}: "
+            f"{usage}\n"
             + "\n".join(f"- {n}" for n in names) + "\n</mcp_servers>")

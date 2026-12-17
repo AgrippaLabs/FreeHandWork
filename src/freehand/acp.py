@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from freehand import __version__, acp_mcp, control, mcp, session
+from freehand.runtime import shell as command_shell
 from freehand.runtime.agent import image_part
 
 MAX_BYTES = 16 * 1024 * 1024
@@ -112,7 +113,8 @@ class Conversation:
         args = event.get("args") or {}
         name = event.get("name", "tool")
         self.update(sessionUpdate="tool_call", toolCallId=self.tool, title=str(args.get("description") or name),
-                    kind="execute" if name == "bash" else "other", status="in_progress", rawInput=args)
+                    kind="execute" if command_shell.is_shell_tool(name) else "other",
+                    status="in_progress", rawInput=args)
 
     def tool_update(self, text: str, status: str) -> None:
         if self.tool:
@@ -395,7 +397,8 @@ class Stdio:
 
     def write(self) -> None:
         fd = sys.stdout.fileno()
-        os.set_blocking(fd, False)
+        if os.name != "nt":
+            os.set_blocking(fd, False)
         try:
             while not self.stopped.is_set():
                 try:
@@ -409,7 +412,7 @@ class Stdio:
                     if time.monotonic() > deadline:
                         self.stopped.set()
                         break
-                    if select.select([], [fd], [], .1)[1]:
+                    if os.name == "nt" or select.select([], [fd], [], .1)[1]:
                         try:
                             data = data[os.write(fd, data):]
                         except BlockingIOError:
@@ -432,10 +435,28 @@ def run(overrides: dict[str, Any] | None = None) -> int:
     signal.signal(signal.SIGTERM, stop)
     try:
         fd = sys.stdin.fileno()
+        incoming: queue.Queue[bytes | None] = queue.Queue()
+
+        def read_stdin() -> None:
+            try:
+                while True:
+                    chunk = os.read(fd, 65536)
+                    if not chunk:
+                        break
+                    incoming.put(chunk)
+            except OSError:
+                pass
+            finally:
+                incoming.put(None)
+
+        threading.Thread(target=read_stdin, name="freehand-acp-stdin", daemon=True).start()
         while not wire.stopped.is_set():
-            if not select.select([fd], [], [], .1)[0]:
+            try:
+                chunk = incoming.get(timeout=.1)
+            except queue.Empty:
                 continue
-            chunk = os.read(fd, 65536)
+            if chunk is None:
+                break
             if not chunk:
                 break
             buffer += chunk

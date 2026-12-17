@@ -25,7 +25,7 @@ def job(source, name):
     return match.group(1)
 
 
-@pytest.mark.parametrize("workflow,publisher", [("release.yml", "pypi"), ("desktop-release.yml", "package")])
+@pytest.mark.parametrize("workflow,publisher", [("release.yml", "verify"), ("desktop-release.yml", "package")])
 def test_publishers_require_the_shared_checks_on_the_release_ref(workflow, publisher):
     source = (WORKFLOWS / workflow).read_text()
     checks = job(source, "checks")
@@ -85,9 +85,14 @@ def test_desktop_build_node_requirement_matches_the_toolchain_and_docs():
         assert re.search(r"node-version: [\"']22[\"']", source)
         assert not re.search(r"node-version: [\"']20[\"']", source)
     for name in ("README.md", "README.zh-CN.md", "desktop/README.md"):
-        source = (ROOT / name).read_text()
+        source = (ROOT / name).read_text(encoding="utf-8")
         assert "Node 22.12" in source
-        assert "coming soon" in source and "Linux" in source
+        assert "Linux" in source
+    assert "docs/windows.md" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "docs/windows.md" in (ROOT / "README.zh-CN.md").read_text(encoding="utf-8")
+    desktop_readme = (ROOT / "desktop" / "README.md").read_text(encoding="utf-8")
+    assert "Windows x64" in desktop_readme and "FreeHandWork-Preview-VERSION.exe" in desktop_readme
+    assert "Native Windows: coming soon" not in desktop_readme
 
 
 def test_workflows_declare_least_privilege_permissions_and_pin_third_party_actions():
@@ -160,20 +165,26 @@ def test_packaging_uses_validated_sources_and_smoke_tests_the_native_bundle_inst
     package = job(source, "package")
     assert "needs: checks" in package
     assert "pytest" not in package and "pyflakes" not in package
-    for command in ("npm_audit.py", "npm run test:build-deps", "npm run bundle:cli", "npx electron-builder"):
+    for command in ("npm_audit.py", "npm run test:build-deps", "npm run test:updates",
+                    "node scripts/build-release.js"):
         assert command in package
-    bundle = (ROOT / "desktop" / "scripts" / "bundle-cli.sh").read_text()
-    assert 'FREEHAND_HOME="$(mktemp -d)" desktop/runtime/freehand/freehand --version' in bundle
+    build_script = (ROOT / "desktop" / "scripts" / "build-release.js").read_text()
+    assert '"--publish", "never"' in build_script and "bundle-cli.js" in build_script
+    bundle = (ROOT / "desktop" / "scripts" / "bundle-cli.js").read_text()
+    assert '"--with", "pyinstaller"' in bundle and '"--version"' in bundle
 
 
 def test_desktop_publishing_joins_all_platforms_and_never_lets_builders_upload():
     source = (WORKFLOWS / "desktop-release.yml").read_text()
     package = job(source, "package")
-    assert "--publish never" in package and "--publish always" not in source
+    build_script = (ROOT / "desktop" / "scripts" / "build-release.js").read_text()
+    assert '"--publish", "never"' in build_script and "--publish always" not in source
     assert "contents: write" not in package and "GH_TOKEN" not in package
     assert "npm run test:updates" in package
-    assert "forceCodeSigning=true" in package and "stapler validate" in package
-    assert "freehandUpdateChannel" in package and "freehandMacSigned" in package
+    assert "stapler validate" in package
+    build_script = (ROOT / "desktop" / "scripts" / "build-release.js").read_text()
+    assert "forceCodeSigning=true" in build_script
+    assert "freehandUpdateChannel" in build_script and "freehandMacSigned" in build_script
     assert "options: [preview, stable]" in source and "default: preview" in source
     assert "group: desktop-release" in source and "cancel-in-progress: false" in source
     publishing = job(source, "publish")
@@ -185,41 +196,72 @@ def test_desktop_publishing_joins_all_platforms_and_never_lets_builders_upload()
     assert "RELEASE_COMMIT: ${{ github.sha }}" in publishing
 
 
-def test_desktop_checks_use_persisted_channel_and_rosetta_architecture():
+def test_desktop_preview_has_no_updater_or_upstream_identity():
     source = (ROOT / "desktop/main.js").read_text()
-    assert 'metadata.freehandUpdateChannel' in source
-    assert 'metadata.freehandMacSigned === true' in source
-    assert 'app.runningUnderARM64Translation ? "arm64" : process.arch' in source
-    assert '"package-type"' in source and 'process.env.APPIMAGE' in source
+    assert 'require("electron-updater")' not in source and 'require("./updates")' not in source
+    assert 'setTimeout(() => checkUpdates()' not in source
     package = json.loads((ROOT / "desktop/package.json").read_text())
-    assert package["freehandUpdateChannel"] == "preview"
-    assert package["freehandMacSigned"] is False
-    assert package["build"]["publish"][0]["channel"] == "latest"
+    assert package["freehandUpdateChannel"] is None and package["build"]["publish"] is None
+    assert package["name"] == "freehandwork-preview" and package["productName"] == "FreeHandWork Preview"
+    assert package["build"]["appId"] == "org.freehandwork.preview"
 
 
 def test_linux_desktop_release_builds_and_collects_rpm_alongside_existing_formats():
     package = json.loads((ROOT / "desktop" / "package.json").read_text())
     assert package["build"]["linux"]["target"] == ["AppImage", "deb", "rpm"]
-    assert package["homepage"] == "https://github.com/microsoft/FreeHand"
-    assert package["build"]["linux"]["maintainer"] == "Microsoft Corporation"
-    assert package["build"]["publish"] == [{
-        "provider": "github", "owner": "microsoft", "repo": "FreeHand", "releaseType": "draft", "channel": "latest",
-    }]
+    assert package["homepage"] == "https://github.com/AgrippaLabs/FreeHandWork"
+    assert package["build"]["linux"]["maintainer"] == "FreeHandWork maintainers"
 
     source = (WORKFLOWS / "desktop-release.yml").read_text()
     packaging = job(source, "package")
     # The native Ubuntu runner is x64; the bundled CLI and Electron must have the same architecture.
-    assert "os: [macos-15, macos-15-intel, ubuntu-24.04]" in packaging
+    assert "os: [macos-15, macos-15-intel, ubuntu-24.04, windows-2022]" in packaging
     linux_deps = re.search(
         r"(?ms)^      - name: Install Linux packaging tools\n(.*?)(?=^      - )", packaging,
     )
     assert linux_deps
     assert "if: runner.os == 'Linux'" in linux_deps.group(1)
     assert "sudo apt-get install -y --no-install-recommends rpm xz-utils" in linux_deps.group(1)
-    assert packaging.index("Install Linux packaging tools") < packaging.index("npm run bundle:cli")
-    for suffix in ("AppImage", "deb", "rpm"):
+    assert packaging.index("Install Linux packaging tools") < packaging.index("Build self-contained CLI and installers")
+    for suffix in ("AppImage", "deb", "rpm", "exe"):
         assert f"            desktop/dist/*.{suffix}\n" in packaging
     # Builders retain every configured format; only the joined job can publish.
     assert "--publish always" not in source
     assert "release-updates.js publish" in job(source, "publish")
-    assert "npx electron-builder --publish never $extra" in packaging
+    assert "node scripts/build-release.js" in packaging
+
+
+def test_upstream_publication_and_live_calls_are_not_enabled_on_forks():
+    upstream = "github.repository == 'microsoft/FreeHand'"
+    release = (WORKFLOWS / "release.yml").read_text()
+    assert 'tags: ["v*-fhw.*"]' in release
+    assert "uv publish" not in release and ": write" not in release
+    assert "persist-credentials: false" in job(release, "verify")
+    desktop = (WORKFLOWS / "desktop-release.yml").read_text()
+    assert f"if: inputs.publish && {upstream}" in job(desktop, "publish")
+    assert f"if: {upstream}" in job((WORKFLOWS / "nightly-live.yml").read_text(), "smoke")
+
+
+def test_prerequisite_tests_are_in_the_native_windows_suite():
+    source = (ROOT / "tests/test_installer_prerequisites.py").read_text(encoding="utf-8")
+    assert "pytestmark = pytest.mark.windows" in source.splitlines()
+    assert "pytest -q --suite=windows" in (WORKFLOWS / "ci.yml").read_text()
+
+
+@pytest.mark.parametrize("tag,valid", [
+    (f"v{__version__}-fhw.1", True), (f"v{__version__}-fhw.12", True), (f"v{__version__}", False),
+    (f"v{__version__}-fhw.0", False), ("v0.0.0-fhw.1", False), (f"v{__version__}-fhw.1x", False),
+])
+def test_source_release_version_gate(tag, valid):
+    import os
+    import subprocess
+    import sys
+    import textwrap
+
+    verify = job((WORKFLOWS / "release.yml").read_text(), "verify")
+    code = textwrap.dedent(verify.split("run: |", 1)[1])
+    result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=dict(os.environ, GITHUB_REF_NAME=tag),
+                            capture_output=True, text=True, timeout=15)
+    assert (result.returncode == 0) == valid, result.stderr
+    if not valid:
+        assert "positive release number" in result.stderr

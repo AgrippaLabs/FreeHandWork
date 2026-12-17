@@ -1,6 +1,7 @@
 """Security hardening, proxy fallback, locks, hooks, doctor, gc, catalog sync & persistent MCP."""
 from __future__ import annotations
 
+import io
 import json
 import os
 import shlex
@@ -202,6 +203,7 @@ def test_wsclient_connect_proxy_and_responses_fallback_on_network_error(tmp_path
 
 
 # ---- 4. Concurrency lock, Content-Length validation, timeout bounds ------------------------------------------------ #
+@pytest.mark.windows
 def test_session_lock_rejects_concurrent_writer(tmp_path):
     h = make_session(tmp_path, "http://127.0.0.1:1")
     a1, a2 = runtime.Agent(h), runtime.Agent(h)
@@ -302,6 +304,20 @@ def test_doctor_and_gc_run_offline_and_clean_expected_artifacts(tmp_path, isolat
     assert not old_trash.exists() and not orphan_trace.exists() and not rotated_log.exists() and not stale_snap.exists()
 
 
+def test_doctor_falls_back_for_unicode_not_supported_by_console(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("EDITOR", "editor-😀")
+    output = io.BytesIO()
+    console = io.TextIOWrapper(output, encoding="cp1251")
+    monkeypatch.setattr(sys, "stdout", console)
+
+    assert cli.main(["doctor"]) == 1
+    console.flush()
+    text = output.getvalue().decode("cp1251")
+    assert "  OK   shell" in text
+    assert "editor-\\U0001f600" in text
+
+
 def test_doctor_redacts_proxy_userinfo(tmp_path, isolated_home, capsys, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("HTTPS_PROXY", "http://user:password@proxy.example:8080")
@@ -391,10 +407,12 @@ def test_gc_keeps_a_recent_snapshot_of_a_missing_workdir_and_the_trace_of_a_tras
 
 
 @pytest.mark.parametrize("has_lock_file", [True, False], ids=["ran", "never-ran"])
+@pytest.mark.windows
 def test_trash_keeps_the_session_lock_until_the_folder_has_moved(has_lock_file, isolated_home, monkeypatch):
-    import fcntl
+    from freehand.runtime import auth, filelock
+
     folder = session.create(None, interactive=True)
-    lock = folder / ".state" / "session.lock"
+    lock = filelock.session_lock_path(folder, auth.home())
     lock.parent.mkdir(parents=True, exist_ok=True)
     lock.unlink(missing_ok=True)
     if has_lock_file:
@@ -405,9 +423,8 @@ def test_trash_keeps_the_session_lock_until_the_folder_has_moved(has_lock_file, 
     def move(src, dst):
         with open(lock, "a+") as f:                               # what a turn starting in another Freehand does
             try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                held.append(False)
-                fcntl.flock(f, fcntl.LOCK_UN)
+                with filelock.lock_file(f, blocking=False):
+                    held.append(False)
             except BlockingIOError:
                 held.append(True)
         return real_move(src, dst)

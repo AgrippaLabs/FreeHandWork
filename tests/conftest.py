@@ -1,9 +1,14 @@
 import argparse
 import hashlib
 import os
+import re
 import warnings
 
 import pytest
+
+_WINDOWS_TEST_MARKER = re.compile(
+    r"(?m)^[ \t]*(?:pytestmark\s*=\s*pytest\.mark\.windows|@pytest\.mark\.windows)[ \t]*(?:#.*)?$"
+)
 
 
 def shard(value):
@@ -17,10 +22,23 @@ def shard(value):
 
 
 def pytest_addoption(parser):
-    parser.addoption("--suite", choices=("all", "core", "browser"), default="all",
-                     help="Run all tests, non-browser tests, or real-browser tests")
+    parser.addoption("--suite", choices=("all", "core", "browser", "windows"), default="all",
+                     help="Run all tests, cross-platform core, real-browser, or native Windows tests")
     parser.addoption("--shard", type=shard, help="Run one deterministic shard, e.g. 1/3")
     parser.addoption("--require-browser", action="store_true", help="Fail instead of skipping missing browser tests")
+
+
+def pytest_ignore_collect(collection_path, config):
+    """Do not import POSIX-only test modules when collecting the native Windows suite."""
+    if config.getoption("--suite") != "windows" or collection_path.is_dir():
+        return None
+    if collection_path.suffix != ".py" or not collection_path.name.startswith("test_"):
+        return None
+    try:
+        source = collection_path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    return not bool(_WINDOWS_TEST_MARKER.search(source))
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -31,7 +49,13 @@ def pytest_collection_modifyitems(config, items):
         if "chrome_binary" in item.fixturenames:
             item.add_marker(pytest.mark.browser)
         browser = item.get_closest_marker("browser") is not None
-        keep = suite == "all" or browser == (suite == "browser")
+        windows = item.get_closest_marker("windows") is not None
+        if suite == "windows":
+            keep = windows
+        elif suite == "all":
+            keep = True
+        else:
+            keep = not windows and browser == (suite == "browser")
         if keep and partition:
             index, count = partition
             bucket = int.from_bytes(hashlib.sha256(item.nodeid.encode()).digest()[:8], "big") % count

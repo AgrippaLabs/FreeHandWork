@@ -1,3 +1,9 @@
+# Reporting security issues in FreeHandWork
+
+Do not include private reports in public issues. For fork-specific concerns, use **Security → Report a vulnerability**
+if enabled on this repository. If unavailable, contact a [maintainer](SUPPORT.md#maintainers) privately.
+Microsoft does not maintain this fork. For issues affecting upstream Microsoft FreeHand, see the policy below.
+
 <!-- BEGIN MICROSOFT SECURITY.MD V1.0.0 BLOCK -->
 
 ## Security

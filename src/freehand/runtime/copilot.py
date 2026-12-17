@@ -6,7 +6,6 @@ import importlib.util
 import json
 import os
 import queue
-import signal
 import subprocess
 import sys
 import threading
@@ -15,9 +14,11 @@ from typing import Any, Callable
 
 try:
     from . import auth, pylaunch
+    from . import shell as _shell
 except ImportError:
     import auth
     import pylaunch
+    import shell as _shell
 
 IDLE_SECONDS = 60
 INSTALL = 'Install Copilot support with Python 3.11+: uv tool install --python 3.12 "freehand-ai[copilot]".'
@@ -102,7 +103,9 @@ class Bridge:
         try:
             proc = subprocess.Popen(pylaunch.module_command("freehand.copilot_bridge", python=python),
                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                    text=True, encoding="utf-8", env={**pylaunch.child_env(env), "PYTHONUNBUFFERED": "1"}, start_new_session=os.name != "nt")
+                                    text=True, encoding="utf-8",
+                                    env={**pylaunch.child_env(env), "PYTHONUNBUFFERED": "1"},
+                                    **_shell.process_group_kwargs())
         except OSError:
             raise CopilotError("Could not start the Copilot SDK adapter. " + INSTALL) from None
         self.process = proc
@@ -188,11 +191,9 @@ class Bridge:
             return
         try:
             if proc.poll() is None:
-                if os.name == "nt":
-                    proc.kill()
-                else:
-                    os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait(timeout=5)
+                _shell.stop_process_tree(proc, grace_s=0.1)
+            else:
+                proc.wait(timeout=5)
         except (OSError, subprocess.TimeoutExpired):
             pass
         for pipe in (proc.stdin, proc.stdout):

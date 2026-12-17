@@ -76,19 +76,29 @@ def test_web_serves_the_same_brand_assets_that_ship_on_disk():
         assert data == (ROOT / "src/freehand/web" / name).read_bytes()
 
 
-def test_readme_references_both_updated_headers_with_a_shared_cache_version():
-    readme = (ROOT / "README.md").read_text()
-    urls = re.findall(r'(?:srcset|src)="(docs/assets/readme-header-(?:light|dark)\.svg\?v=[^"]+)"', readme)
-    assert len(urls) == 2
-    assert {url.split("?")[0] for url in urls} == {
-        "docs/assets/readme-header-light.svg", "docs/assets/readme-header-dark.svg",
-    }
-    assert len({url.split("?v=")[1] for url in urls}) == 1
-    assert all((ROOT / url.split("?")[0]).is_file() for url in urls)
+def test_fork_landing_pages_link_the_banner_install_guide_and_each_other():
+    banner = "docs/assets/fhw.svg"
+    assert svg(banner).find(NS + "title").text == "FreeHandWork"
+    pages = [ROOT / ("README" + suffix + ".md") for suffix in ("", ".ru", ".zh-CN", ".ja", ".ko", ".fr", ".es")]
+    for page in pages:
+        text = page.read_text(encoding="utf-8")
+        assert text.startswith("# FreeHandWork\n")
+        assert all(f"({other.name})" in text for other in pages)
+        assert f"({banner})" in text and "(docs/windows.md)" in text
+        assert "install.ps1" in text and "freehand login" in text
+        for required in ("WinGet", "install-runtime.ps1", "freehand update --check", "freehand update --rollback",
+                         "uninstall.ps1", "-RemoveFromPath", "fhw-stable", "ConPTY"):
+            assert required in text, (page.name, required)
+        assert "https://github.com/AgrippaLabs/FreeHandWork.git" in text
+        for link in re.findall(r"\]\(([^)]+)\)", text):
+            if not link.startswith(("https://", "#")):
+                assert (ROOT / link.split("#")[0]).is_file(), (page, link)
 
 
-def test_readme_shows_the_benchmark_chart_after_the_title():
-    readme = (ROOT / "README.md").read_text()
-    chart = "docs/assets/readme-header-benchmarks.png"
-    assert readme.index("\n# Freehand\n") < readme.index(chart) < readme.index("\n## The idea\n")
-    assert (ROOT / chart).is_file()
+def test_fork_guides_install_the_reviewed_source():
+    docker = (ROOT / "docs/container.md").read_text(encoding="utf-8")
+    harbor = (ROOT / "docs/benchmarks.md").read_text(encoding="utf-8")
+    assert "COPY src/freehand/" in docker and "pip install --no-cache-dir /opt/fhw" in docker
+    assert "python -m pip install . harbor" in harbor
+    assert "git+https://github.com/microsoft/FreeHand" not in docker + harbor
+    assert (ROOT / "docs/releases/0.1.5-fhw.1.md").is_file()

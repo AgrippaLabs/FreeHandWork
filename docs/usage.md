@@ -25,7 +25,9 @@ freehand sessions         # list (--all), `sessions export <id> [-o page.html]`,
 freehand stats            # token use over the last 7 days, next to Codex and Claude Code from their local logs
 freehand doctor           # offline environment and security self-check (no API calls)
 freehand gc               # reclaim disk space under ~/.freehand (--days 30, --dry-run)
-freehand update           # upgrade with whichever tool installed Freehand
+freehand update --check   # managed FHW Windows CLI only
+freehand update           # install the approved fhw-stable commit
+freehand update --rollback # switch to the previous local build
 ```
 
 Without a ChatGPT sign-in, the OpenAI API key is used: `OPENAI_API_KEY`, or the one saved with
@@ -153,7 +155,8 @@ the `/` menu. It sends a message as you would type it; Freehand's own commands k
 
 ## MCP servers
 
-Freehand gives the model one tool, bash, and MCP does not change that: a server is reached with a command.
+Freehand gives the model one shell tool: Bash on macOS and Linux, PowerShell on Windows. MCP does not add model-facing
+tools; a server is reached with the same `freehand mcp` command from the selected shell.
 
 ```bash
 freehand mcp add files -- npx -y @modelcontextprotocol/server-filesystem ~/notes   # a server started as a process
@@ -324,8 +327,8 @@ What still keeps a mistake small:
 - **Environment.** `shell_environment_policy` in `config.json` keeps variables out of commands, for example
   `{"ignore_default_excludes": false}` to leave out every `*KEY*`, `*SECRET*` and `*TOKEN*` variable
   ([config.md](config.md)).
-- **Hooks.** A `pre_bash` hook in `config.json` sees every command first and can refuse it, which is where a policy
-  of your own goes (for example, no `git push`).
+- **Hooks.** A `pre_bash` hook in `config.json` sees every shell command first and can refuse it, which is where a
+  policy of your own goes (for example, no `git push`).
 
 See the [security model](security.md).
 

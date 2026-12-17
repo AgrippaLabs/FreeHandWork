@@ -100,7 +100,7 @@ silently turned into a steering message. One ACP process owns each session's cli
 the connection cancels active turns and releases its MCP resources; saved history remains on disk.
 
 There is no session-list/fork API, remote transport, v2 preview, client filesystem/terminal delegation, or ACP
-permission-request mechanism. Commands run locally via Freehand's existing bash tool. A client must retain the
+permission-request mechanism. Commands run locally through Freehand's selected shell tool. A client must retain the
 returned ID to load a session; `freehand sessions --all` also lists the locally saved IDs.
 
 ## Session MCP
@@ -113,7 +113,8 @@ URLs are allowed, so a host can expose local tools without publishing a server o
 - Client servers belong only to that session, alongside configured global servers. Duplicate names and collisions
   with global server names are rejected. Names use letters, digits, underscore, dot or hyphen, begin with a letter or
   digit and are at most 128 characters.
-- The model sees the server names and uses the existing `freehand mcp tools/call` commands through bash. No MCP schemas
+- The model sees the server names and uses the existing `freehand mcp tools/call` commands through PowerShell on
+  Windows or Bash on macOS/Linux. No MCP schemas
   become model tools. On load, the next prompt refreshes the model-visible list without altering the system prompt.
 - Client-provided environment values and HTTP headers are literal, not expanded from `${VARIABLE}` on the agent host.
 - Live MCP connections and stdio processes are reused within the session, never shared across sessions. Calls to the
@@ -140,9 +141,9 @@ Opening an ACP session does not automatically trust its project. Existing Freeha
 whether project instructions and skills are included, exactly as with other session entry points. Run Freehand
 interactively in the project if you want to make that trust decision. See [security.md](security.md).
 
-Freehand supports macOS and Linux, and Windows through WSL. In WSL the agent, `cwd`, command paths and loopback MCP
-endpoint must be reachable from the same environment; a Windows host's `127.0.0.1` is not necessarily the agent's.
-Native Windows execution is not added by this adapter.
+Freehand supports macOS, Linux and native Windows. ACP commands use Bash on macOS/Linux and PowerShell on Windows.
+On Windows, the private ACP-to-MCP bridge uses an authenticated local loopback endpoint; it does not open a public
+port. Unix-domain socket transport remains unchanged on macOS and Linux.
 
 ## Verification
 

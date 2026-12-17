@@ -120,7 +120,7 @@
     "No projects yet": "还没有项目",
     "Give the model a freehand!": "放手让模型去做！",
     "Connect a model": "连接模型",
-    "One loop, one bash tool, and a transcript the model edits itself.": "一个循环，一个 bash 工具，一份模型自己编辑的记录。",
+    "One loop, one shell tool, and a transcript the model edits itself.": "一个循环，一个 shell 工具，一份模型自己编辑的记录。",
     "Work in": "工作于",
     "Keys and commands": "快捷键与命令",
     "Revert this file…": "还原此文件…",
@@ -299,9 +299,9 @@
     ["Defaults for new conversations. Existing conversations keep their configuration. Keys stay in Account "
       + "settings or environment variables, never in the endpoint URL."]:
       "新会话的默认配置，已有会话保持各自的配置。密钥只保存在“账户”设置或环境变量中，不会写进服务地址。",
-    ["A session is told their names; the model reaches them from bash with `freehand mcp`, and lists a server's "
+    ["A session is told their names; the model reaches them from shell with `freehand mcp`, and lists a server's "
       + "tools only when it wants them."]:
-      "会话只会被告知这些服务的名称；模型在 bash 中通过 `freehand mcp` 访问它们，需要时才列出某个服务的工具。",
+      "会话只会被告知这些服务的名称；模型在 shell 中通过 `freehand mcp` 访问它们，需要时才列出某个服务的工具。",
     ["Instructions you keep for particular kinds of task, one SKILL.md each. A session is told their names and "
       + "descriptions; the model reads one when the task matches."]:
       "为特定类型任务保存的指令，每个技能一份 SKILL.md。会话会被告知它们的名称和描述，任务匹配时模型才读取。",
@@ -441,8 +441,8 @@
     "The services that run your models. Keys stay on this computer.": "运行模型的服务。密钥只保存在这台电脑上。",
     "What happens when a long conversation outgrows the model's context window.":
       "长对话超出模型上下文窗口时的处理方式。",
-    "Tools from MCP servers. The model reaches them from bash with freehand mcp.":
-      "来自 MCP 服务器的工具。模型通过 bash 中的 freehand mcp 使用它们。",
+    "Tools from MCP servers. The model reaches them from shell with freehand mcp.":
+      "来自 MCP 服务器的工具。模型通过 shell 中的 freehand mcp 使用它们。",
     "Instructions you keep for particular kinds of task, read by the model when one matches.":
       "为特定任务准备的说明，任务匹配时模型会读取。",
     "What your conversations cost, estimated from the tokens they used.": "根据用量估算的会话花费。",

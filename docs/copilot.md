@@ -71,7 +71,8 @@ contain both this version of Freehand and the pinned Copilot SDK.
 
 ## What runs where
 
-Freehand remains responsible for bash execution, the transcript, and advancing to the next model call. For each call:
+Freehand remains responsible for command execution through the selected shell, the transcript, and advancing to the
+next model call. For each call:
 
 1. The adapter opens an empty SDK session with Freehand's existing system prompt and tool definitions.
 2. It imports the current transcript, including edits and previous tool results, without executing imported tools.

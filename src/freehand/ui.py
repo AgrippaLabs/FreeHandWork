@@ -1,7 +1,7 @@
 """Interactive terminal session and the activity display shared with headless runs.
 
 The display is an observer on the runtime: it never changes what the model sees. What happened scrolls up as items:
-your messages (`> …`), the model's replies (`● …`, rendered Markdown), each tool call as `● Bash(…)` with its output
+your messages (`> …`), the model's replies (`● …`, rendered Markdown), each shell call with its output
 under `⎿`, edits as coloured diffs, and the model's context edits. Interactively, the input area at the bottom
 (tui.InputArea) shows what the model is doing right now; Esc or Ctrl-C stops the turn and Ctrl-D quits.
 """
@@ -42,7 +42,7 @@ from rich.text import Text
 
 from freehand import (__version__, attachments, brand, cli, connections, export, hooks, inputs, meter, session,
                       style, tui, usercommands)
-from freehand.runtime import auth, providers
+from freehand.runtime import auth, providers, shell as command_shell
 from freehand.runtime.agent import Agent, Cancelled, SessionBusy, image_part, plan_signs
 from freehand.snapshots import SnapshotConflict, SnapshotError, Snapshots
 from freehand.terminal_theme import TerminalTheme
@@ -84,7 +84,6 @@ COMMAND_GROUPS = [
 ]
 COMMANDS = {name: about for _, group in COMMAND_GROUPS for name, about in group.items()}
 NEEDS_ARG = {"/rename"}
-SCROLLBACK_LINES = 5000                   # of the conversation, written to the terminal on leaving the full screen
 # the words other coding agents use for these, so that habit does not end in "no command"; not in the menu
 ALIASES = {"/exit": "/quit", "/clear": "/new", "/branch": "/fork"}
 GATEWAY_DOC = "https://github.com/microsoft/FreeHand/blob/main/docs/gateway.md"
@@ -457,7 +456,7 @@ STOPPED = "[stopped]"     # the result of a command the person stopped with Esc,
 
 
 def bash_parts(result: str) -> tuple[str, bool, str]:
-    """A bash result as (output, succeeded, status such as "2.0s" or "exit 1 · 2.0s")."""
+    """A shell result as (output, succeeded, status such as "2.0s" or "exit 1 · 2.0s")."""
     body, _, tail = result.rpartition("\n")
     if not tail.startswith("["):
         body, tail = result, ""
@@ -653,7 +652,7 @@ class Renderer:
         """What the model is doing right now, for the activity line: the reasoning step under way by its title,
         else writing, running a command, or thinking. A call tried again counts down to its next attempt and says
         why; a call nothing has come back for yet says it waits for the server (no model thinks without a byte)."""
-        if self.tool and self.tool[0] == "bash":
+        if self.tool and command_shell.is_shell_tool(self.tool[0]):
             return "Running"
         if self.retrying:
             left = math.ceil(self.retry_until - time.time())
@@ -677,7 +676,7 @@ class Renderer:
                 f.seek(max(st.st_size - 16384, 0))
                 text = f.read().decode("utf-8", "replace")
             if st.st_size <= 16384 and self.tool:                  # the file starts with the "$ command" line
-                prefix = f"$ {self.tool[1].get('command', '')}\n"
+                prefix = f"{command_shell.prompt(self.tool[0])}{self.tool[1].get('command', '')}\n"
                 text = text[len(prefix):] if text.startswith(prefix) else text
             lines = [line.rsplit("\r", 1)[-1] for line in text.replace("\r\n", "\n").rstrip("\n").split("\n")]
             self._tail = (key, [line for line in lines if line.strip()] if text.strip() else [])
@@ -690,7 +689,8 @@ class Renderer:
             text = Path(path).read_text(encoding="utf-8", errors="replace") if path else ""
         except OSError:
             return ""
-        return text.split("\n", 1)[1] if text.startswith("$ ") and "\n" in text else text
+        prefix = command_shell.prompt(self.tool[0]) if self.tool else command_shell.prompt()
+        return text.split("\n", 1)[1] if text.startswith(prefix) and "\n" in text else text
 
     def set_theme(self, name: str) -> None:
         if getattr(self, "theme", None) == name:
@@ -993,7 +993,7 @@ class Renderer:
     def header_parts(self, name: str, args: dict[str, Any], room: int) -> list[tuple[str, str]]:
         """A tool call as (style, text) pieces that fit in *room* cells: $ and the command (its first line, cut
         where the room ends), or the tool's name and arguments."""
-        if name == "bash":
+        if command_shell.is_shell_tool(name):
             lines = clean(args.get("command", "")).strip().splitlines() or [""]
             notes = []
             if len(lines) > 1:
@@ -1003,8 +1003,9 @@ class Renderer:
                     notes.append(("dim", f" · timeout {tui.duration(float(args['timeout_s']))}"))
             except (TypeError, ValueError):
                 pass
-            room -= 2 + sum(len(text) for _, text in notes)
-            return [("shell", "$ "), ("", tui.fit(lines[0], max(room, 12))), *notes]
+            prefix = command_shell.prompt(name)
+            room -= len(prefix) + sum(len(text) for _, text in notes)
+            return [("shell", prefix), ("", tui.fit(lines[0], max(room, 12))), *notes]
         shown = tui.fit(clean(json.dumps(args, ensure_ascii=False)), max(room - len(str(name)) - 2, 12))
         return [("bold", str(name)), ("", f"({shown})")]
 
@@ -1026,7 +1027,7 @@ class Renderer:
     def tool_start(self, name: str, args: dict[str, Any]) -> None:
         self.close_line()
         self.tool, self.phase, self.phase_t0 = (name, args), "tool", time.time()
-        if self.live and name == "bash":
+        if self.live and command_shell.is_shell_tool(name):
             g = self.group
             if g is None:
                 self.gap("tool")
@@ -1042,14 +1043,14 @@ class Renderer:
             return
         self.gap("tool")
         self.c.print(Deferred(lambda: self.header(name, args)))
-        if name == "bash":
+        if command_shell.is_shell_tool(name):
             self.spinner.start("running")
 
     def tool_end(self, name: str, args: dict[str, Any], result: str) -> None:
         self.spinner.stop()
         self.tool, self.phase, self.phase_t0 = None, "thinking", time.time()
         self.tool_file, self.heard = None, True
-        if name == "bash" and self.live and self.group:
+        if command_shell.is_shell_tool(name) and self.live and self.group:
             g = self.group
             running = [c for c in g.calls if c["result"] is None]
             if running:
@@ -1058,7 +1059,7 @@ class Renderer:
             self.last_output = (Deferred(lambda: self.header(name, args, Text(status, style="dim" if ok else "err"))),
                                 result)
             g.block.changed()
-        elif name == "bash":
+        elif command_shell.is_shell_tool(name):
             body, ok, status = bash_parts(result)
             head = Deferred(lambda: self.header(name, args, Text(status, style="dim" if ok else "err")))
             if self.live:
@@ -1112,7 +1113,7 @@ class Renderer:
         """A failed command under its run's summary: the command, how it ended, and the end of its output, which is
         where the reason usually is."""
         body, _, status = bash_parts(c["result"])
-        t = self.header("bash", c["args"], Text(status, style="err"), lead=PIPE + "    ")
+        t = self.header(command_shell.tool_name(), c["args"], Text(status, style="err"), lead=PIPE + "    ")
         hint = "" if not self.live else " (ctrl+o for all of it)" if self.c.width >= 56 else " (ctrl+o)"
         for line in tail_lines(body, FAILED_LINES, hint):
             t.append("\n")
@@ -1130,11 +1131,12 @@ class Renderer:
                 t.append(PIPE, style="rule")
                 t.append("\n")
             if c["result"] is None:
-                t.append_text(self.header("bash", c["args"], Text("running", style="accent")))
+                t.append_text(self.header(command_shell.tool_name(), c["args"], Text("running", style="accent")))
                 body, ok = (self.output_so_far() if c is g.calls[-1] else ""), True
             else:
                 body, ok, status = bash_parts(c["result"])
-                t.append_text(self.header("bash", c["args"], Text(status, style="dim" if ok else "err")))
+                t.append_text(self.header(command_shell.tool_name(), c["args"],
+                                          Text(status, style="dim" if ok else "err")))
             for line in str(c["args"].get("command", "")).strip().splitlines()[1:]:
                 t.append("\n")
                 t.append(PIPE + "  ", style="rule")
@@ -1236,19 +1238,21 @@ class Renderer:
             self.interrupted()
         elif k == "turn_end" and entry.get("status") not in (None, "replied", "done"):
             self.close_turn(Text(f"{entry['status']}: {entry.get('summary') or ''}".rstrip(": "), style="err"))
-        elif k == "bash" and entry.get("stopped") and not entry.get("result") and "_truncated" not in entry["args"]:
-            self.tool_start("bash", entry["args"])          # stopped with Esc: "Ran … · stopped", as it read live
-            self.tool_end("bash", entry["args"], STOPPED)
-        elif k == "bash" and entry.get("result") and "_truncated" not in entry["args"]:
+        elif (command_shell.is_shell_tool(k) and entry.get("stopped") and not entry.get("result")
+              and "_truncated" not in entry["args"]):
+            self.tool_start(k, entry["args"])          # stopped with Esc: "Ran … · stopped", as it read live
+            self.tool_end(k, entry["args"], STOPPED)
+        elif command_shell.is_shell_tool(k) and entry.get("result") and "_truncated" not in entry["args"]:
             # as it looked live: the call, its status, and the head and tail of the output
             r = entry["result"]
             tail = (f"[killed after {r.get('duration_s')}s timeout]" if r.get("killed")
                     else f"[exit {r.get('exit_code')}, {float(r.get('duration_s') or 0):.1f}s]")
-            self.tool_start("bash", entry["args"])
-            self.tool_end("bash", entry["args"], export.bash_output(entry).rstrip("\n") + "\n" + tail)
-        elif k in ("bash", "apply_patch", "view_image"):
+            self.tool_start(k, entry["args"])
+            self.tool_end(k, entry["args"], export.bash_output(entry).rstrip("\n") + "\n" + tail)
+        elif command_shell.is_shell_tool(k) or k in ("apply_patch", "view_image"):
             r = entry.get("result") or {}
-            ok = (r.get("exit_code") == 0 and not r.get("killed")) if k == "bash" else r.get("ok", True) is not False
+            ok = ((r.get("exit_code") == 0 and not r.get("killed"))
+                  if command_shell.is_shell_tool(k) else r.get("ok", True) is not False)
             self.gap("tool")
             args = entry["args"] if "_truncated" not in entry["args"] else {"command": entry["args"]["_truncated"]}
             self.c.print(Deferred(lambda: self.header(k, args, None if ok and r else Text("failed", style="err"))))
@@ -1265,6 +1269,90 @@ def said_item(provider: str, text: str) -> dict[str, Any] | None:
     if provider == providers.ANTHROPIC:
         return {"role": "assistant", "content": [{"type": "text", "text": text}]}
     return None
+
+
+def _windows_console_supports_braille() -> bool | None:
+    """Check the active Windows Console font when the host exposes it; None means the check is unavailable."""
+    if os.name != "nt":
+        return None
+    import ctypes
+
+    gdi = None
+    dc = font = previous = None
+    try:
+        from ctypes import wintypes
+
+        class Coord(ctypes.Structure):
+            _fields_ = [("X", wintypes.SHORT), ("Y", wintypes.SHORT)]
+
+        class ConsoleFontInfo(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.ULONG), ("nFont", wintypes.DWORD), ("dwFontSize", Coord),
+                        ("FontFamily", wintypes.DWORD), ("FontWeight", wintypes.DWORD),
+                        ("FaceName", wintypes.WCHAR * 32)]
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        gdi = ctypes.WinDLL("gdi32", use_last_error=True)
+        kernel.GetStdHandle.argtypes = [wintypes.DWORD]
+        kernel.GetStdHandle.restype = wintypes.HANDLE
+        kernel.GetCurrentConsoleFontEx.argtypes = [wintypes.HANDLE, wintypes.BOOL,
+                                                   ctypes.POINTER(ConsoleFontInfo)]
+        kernel.GetCurrentConsoleFontEx.restype = wintypes.BOOL
+        gdi.CreateCompatibleDC.argtypes = [wintypes.HDC]
+        gdi.CreateCompatibleDC.restype = wintypes.HDC
+        gdi.CreateFontW.argtypes = [ctypes.c_int] * 5 + [wintypes.DWORD] * 8 + [wintypes.LPCWSTR]
+        gdi.CreateFontW.restype = wintypes.HANDLE
+        gdi.SelectObject.argtypes = [wintypes.HDC, wintypes.HANDLE]
+        gdi.SelectObject.restype = wintypes.HANDLE
+        gdi.GetGlyphIndicesW.argtypes = [wintypes.HDC, wintypes.LPCWSTR, ctypes.c_int,
+                                        ctypes.POINTER(wintypes.WORD), wintypes.DWORD]
+        gdi.GetGlyphIndicesW.restype = wintypes.DWORD
+        gdi.DeleteObject.argtypes = [wintypes.HANDLE]
+        gdi.DeleteObject.restype = wintypes.BOOL
+        gdi.DeleteDC.argtypes = [wintypes.HDC]
+        gdi.DeleteDC.restype = wintypes.BOOL
+
+        output = kernel.GetStdHandle(ctypes.c_uint(-11).value)
+        info = ConsoleFontInfo()
+        info.cbSize = ctypes.sizeof(info)
+        if not output or not kernel.GetCurrentConsoleFontEx(output, False, ctypes.byref(info)) or not info.FaceName:
+            return None
+
+        dc = gdi.CreateCompatibleDC(None)
+        if not dc:
+            return None
+        height = max(1, int(info.dwFontSize.Y))
+        font = gdi.CreateFontW(-height, 0, 0, 0, info.FontWeight, 0, 0, 0, 1, 4, 0, 0, 0x31, info.FaceName)
+        if not font:
+            return None
+        previous = gdi.SelectObject(dc, font)
+        if not previous or previous == ctypes.c_void_p(-1).value:
+            previous = None
+            return None
+
+        chars = sorted({char for row in brand.MARK for char in row if char != " "})
+        glyphs = (wintypes.WORD * len(chars))()
+        count = gdi.GetGlyphIndicesW(dc, "".join(chars), len(chars), glyphs, 1)
+        return count != 0xFFFFFFFF and all(glyph != 0xFFFF for glyph in glyphs)
+    except (AttributeError, OSError, TypeError, ValueError, ctypes.ArgumentError):
+        return None
+    finally:
+        if gdi and dc:
+            if previous:
+                gdi.SelectObject(dc, previous)
+            if font:
+                gdi.DeleteObject(font)
+            gdi.DeleteDC(dc)
+
+
+def _can_draw_braille(console: Console) -> bool:
+    if console.options.ascii_only:
+        return False
+    if not console.is_terminal:
+        return not console.options.legacy_windows
+    if os.name == "nt" and os.environ.get("WT_SESSION"):
+        return True
+    font_support = _windows_console_supports_braille()
+    return font_support if font_support is not None else not console.options.legacy_windows
 
 
 class Interactive:
@@ -1286,10 +1374,10 @@ class Interactive:
         self.log: tui.ScreenLog | None = None
         self.logc: tui.LogConsole | None = None
         if console is None and sys.stdout.isatty() and sys.stdin.isatty():
-            self.log = tui.ScreenLog(on_change=lambda: self.refresh())
             probe = Console()
+            self.log = tui.ScreenLog(on_change=lambda: self.refresh(), encoding=probe.encoding)
             console = Console(file=self.log, force_terminal=True, color_system=probe.color_system,  # type: ignore[arg-type]
-                              width=probe.width, highlight=False)
+                              width=probe.width, highlight=False, legacy_windows=probe.legacy_windows)
             self.logc = tui.LogConsole(console, self.log)   # keeps every print, to draw the log again
         self.c = console or Console(highlight=False)
         settings = session.load_settings()
@@ -1449,10 +1537,10 @@ class Interactive:
         out += shimmer(doing if doing.endswith("…") else doing + "…", now, p, r.theme)
         out.append(("class:dim", tail))
         tool, started = r.tool, r.phase_t0
-        if tool and tool[0] == "bash":
+        if tool and command_shell.is_shell_tool(tool[0]):
             clock = " · " + tui.duration(now - started)
             first = (str(tool[1].get("command", "")).strip().splitlines() or [""])[0]
-            out += [("class:rule", "\n" + PIPE + "  "), ("class:shell", "$ "),
+            out += [("class:rule", "\n" + PIPE + "  "), ("class:shell", command_shell.prompt(tool[0])),
                     ("", tui.fit(first, max(width - 8 - len(clock), 12))), ("class:dim", clock)]
             # the tail of what it has written so far (ctrl+o shows all of it, above)
             for line in [] if r.expanded and self.logc is not None else r.live_tail(TAIL_LINES):
@@ -1517,7 +1605,6 @@ class Interactive:
     def paste_image(self) -> str | None:
         data = inputs.clipboard_image()
         if not data:
-            self.flash("No image on the clipboard (Cmd+V pastes text)")
             return None
         token = self.add_image(data, "clipboard")
         return token + " " if token else None
@@ -1589,7 +1676,7 @@ class Interactive:
         what a glance is for. A long folder keeps its end, which is what tells it apart."""
         cfg, plan = self.agent.cfg, plan_text(self.agent).split(" · Manage")[0].removeprefix("Using ")
         provider = str(cfg.get("provider") or "openai-responses")
-        drawn = not c.options.ascii_only and c.width >= brand.WIDTH + 24      # the f needs braille, and some room
+        drawn = (_can_draw_braille(c) and c.width >= brand.WIDTH + 24)          # the f needs braille, and some room
         room = c.width - (brand.WIDTH + 5 if drawn else 2) - 1
         parts = [str(cfg.get("model")), str(cfg.get("reasoning_effort"))]
         extra = ([provider] if provider != "openai-responses" else []) + [plan]
@@ -1652,9 +1739,6 @@ class Interactive:
 
     def run(self) -> int:
         from prompt_toolkit.patch_stdout import patch_stdout
-        if self.log is not None:
-            sys.stdout.write("\x1b[?1049h")    # the alternate screen, left once at the end
-            sys.stdout.flush()
         self.banner()
         self.refresh_models_later()
         if connections.saved_models(self.agent.cfg) is None:
@@ -1664,6 +1748,10 @@ class Interactive:
         self.terminal_theme = TerminalTheme(self.pt_input, self.pt_output, self.terminal_appearance)
         threading.Thread(target=self.follow_output, name="freehand-follow", daemon=True).start()
         try:
+            if self.log is not None:
+                # Windows enables VT processing only while prompt_toolkit's output object is flushing.
+                self.pt_output.enter_alternate_screen()
+                self.pt_output.flush()
             # Replies can arrive between prompts too; cooked mode would echo them into the conversation.
             with self.pt_input.raw_mode():
                 try:
@@ -1672,15 +1760,12 @@ class Interactive:
                 finally:
                     self.terminal_theme.close()
         finally:
-            if self.log is not None:
-                # prompt_toolkit turns line wrapping off while it draws and back on only in a "done" frame, which
-                # hold_screen skips; left off, every long line in the shell afterwards is cut at the edge.
-                sys.stdout.write("\x1b[?1049l\x1b[?7h\x1b[?25h")
-                # the conversation stays in the terminal's scrollback, as other coding agents leave it: on the
-                # alternate screen it went with it, and nothing of the session was left to scroll back to or find
-                for line in self.log.lines[-SCROLLBACK_LINES:]:
-                    sys.stdout.write(tui.MARKS.sub("", line.rsplit("\r", 1)[-1]) + "\x1b[0m\n")
-                sys.stdout.flush()
+            if self.log is not None and self.pt_output is not None:
+                # The held screen skips prompt_toolkit's done frame, which normally restores wrapping.
+                self.pt_output.enable_autowrap()
+                self.pt_output.show_cursor()
+                self.pt_output.quit_alternate_screen()
+                self.pt_output.flush()
                 Console(highlight=False).print(Text(self.goodbye(), style="dim"), soft_wrap=True)
 
     def goodbye(self) -> str:
@@ -1868,7 +1953,7 @@ class Interactive:
         self.renderer.shell(command, rc, output)
         if not share:
             return
-        shared = f"I ran this command myself:\n$ {command}\n{output.rstrip()}\n[exit {rc}]"
+        shared = f"I ran this command myself:\n{command_shell.prompt()}{command}\n{output.rstrip()}\n[exit {rc}]"
         if self.busy:
             self.agent.queue_message(shared)
         else:
@@ -2664,8 +2749,9 @@ class Interactive:
             # The link as one line of its own with nothing before it: copied from the screen, it still opens.
             self.c.print(Text(url, style="accent"), overflow="fold", crop=False)
             if url and self.prompt is not None:
-                tui.copy_to_clipboard(url, self.prompt.app.output)
-                self.say("The link is on the clipboard too.", "dim")
+                copied = tui.copy_to_clipboard(url, self.prompt.app.output)
+                self.say("The link is on the clipboard too." if copied else "Sent a copy request to the terminal.",
+                         "dim")
             if hint:
                 self.say(hint, "warn")
 
@@ -2819,7 +2905,7 @@ class Interactive:
     # ---- /mcp, /diff, /copy ---------------------------------------------------------------------------------------- #
     def mcp(self, arg: str = "") -> None:
         """The person's MCP servers; one of them, asked for its tools. Looking only: the model reaches a server from
-        bash, and servers are added and removed with `freehand mcp`."""
+        shell, and servers are added and removed with `freehand mcp`."""
         from freehand import mcp
         known = mcp.servers(session.load_settings())
         if not known:
@@ -2832,7 +2918,7 @@ class Interactive:
             return
         if not arg:
             pick = self.select("MCP servers", [(n, mcp.describe(known[n])) for n in names],
-                               subtitle="Enter asks a server for its tools. The model reaches them from bash "
+                               subtitle="Enter asks a server for its tools. The model reaches them from the shell "
                                         "(freehand mcp tools, freehand mcp call).")
             if pick is None:
                 return
@@ -2929,8 +3015,10 @@ class Interactive:
                 if pick is None:
                     return
             text, which = blocks[pick][1], f"code block from the {which}"
-        tui.copy_to_clipboard(text, self.prompt.app.output if self.prompt else self.pt_output)
-        self.say(f"Copied the model's {which} ({len(text):,} characters).", "ok")
+        copied = tui.copy_to_clipboard(text, self.prompt.app.output if self.prompt else self.pt_output)
+        status = (f"Copied the model's {which} ({len(text):,} characters)." if copied else
+                  f"Sent a clipboard request for the model's {which} ({len(text):,} characters).")
+        self.say(status, "ok" if copied else "dim")
 
     def forget_inputs(self) -> None:
         self.images.clear()

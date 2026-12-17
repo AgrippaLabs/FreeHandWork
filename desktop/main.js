@@ -18,7 +18,6 @@ const DEVELOPMENT = !app.isPackaged || Boolean(require("./package.json").freehan
 const SMOKE = process.env.FREEHAND_DESKTOP_SMOKE === "1";   // load the page, report, quit: for checking a build
 const recovery = require("./recovery");
 const { createNotices } = require("./notice");
-const INSTALL = "curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh";
 let win = null;
 let unseenTurns = 0;
 let serviceBin = null, restarting = null, serviceStale = false;
@@ -29,27 +28,45 @@ let allowedOrigin = null;                             // updated whenever keepSe
 // looked at too. FREEHAND_BIN names the command outright.
 function findFreehand() {
   if (process.env.FREEHAND_BIN) return process.env.FREEHAND_BIN;
+  const accessMode = process.platform === "win32" ? fs.constants.F_OK : fs.constants.X_OK;
+  const canRun = (file) => {
+    try { fs.accessSync(file, accessMode); return true; } catch { return false; }
+  };
   if (!app.isPackaged) {
     const local = path.join(__dirname, "..", ".venv", process.platform === "win32" ? "Scripts" : "bin",
       process.platform === "win32" ? "freehand.exe" : "freehand");
-    try { fs.accessSync(local, fs.constants.X_OK); return local; } catch { /* use the installed CLI */ }
+    if (canRun(local)) return local;
   }
-  const bundled = path.join(process.resourcesPath || __dirname, "freehand", "freehand");
-  try { fs.accessSync(bundled, fs.constants.X_OK); return bundled; } catch { /* development checkout */ }
+  const name = process.platform === "win32" ? "freehand.exe" : "freehand";
+  const bundled = path.join(process.resourcesPath || __dirname, "freehand", name);
+  if (canRun(bundled)) return bundled;
   const chosen = readState().cli;
-  if (chosen) { try { fs.accessSync(chosen, fs.constants.X_OK); return chosen; } catch { /* moved */ } }
-  const dirs = [...(process.env.PATH || "").split(path.delimiter), path.join(os.homedir(), ".local", "bin"),
-                "/opt/homebrew/bin", "/usr/local/bin"];
+  if (chosen && canRun(chosen)) return chosen;
+  const dirs = [...(process.env.PATH || "").split(path.delimiter)];
+  if (process.platform !== "win32") dirs.push(path.join(os.homedir(), ".local", "bin"), "/opt/homebrew/bin",
+    "/usr/local/bin");
   for (const dir of dirs) {
-    const candidate = path.join(dir, "freehand");
-    try {
-      fs.accessSync(candidate, fs.constants.X_OK);
-      return candidate;
-    } catch {
-      // not here
-    }
+    const candidate = path.join(dir, name);
+    if (canRun(candidate)) return candidate;
   }
   return null;
+}
+
+function installationHelp() {
+  if (process.platform === "win32") {
+    if (!DEVELOPMENT) {
+      return "Released Windows installers include the CLI. Reinstall Freehand from " +
+        "https://github.com/microsoft/FreeHand/releases/latest.";
+    }
+    const installer = path.resolve(__dirname, "..", "install.ps1");
+    return `From the FreeHand source checkout, run:\n\n` +
+      `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${installer}"\n\n` +
+      "Then open a new PowerShell window and run freehand.";
+  }
+  return DEVELOPMENT
+    ? "From the FreeHand source checkout, run: curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/" +
+      "install.sh | sh"
+    : "Reinstall Freehand from https://github.com/microsoft/FreeHand/releases/latest.";
 }
 
 const statePath = () => path.join(app.getPath("userData"), "state.json");
@@ -399,7 +416,6 @@ async function launchWithRecovery() {
         await replayRecovery();
         createWindow(address + (readState().session || ""));
         keepServer(serviceBin);
-        if (!DEVELOPMENT && !SMOKE) setTimeout(() => checkUpdates(), 15000);
         return;
       } catch (failure) { error = failure.message; }
     } else error = "The bundled CLI is missing. Reinstall Freehand, or choose an existing CLI for development.";
@@ -413,8 +429,8 @@ async function launchWithRecovery() {
       if (!chosen.canceled && chosen.filePaths[0]) remember({ cli: chosen.filePaths[0] });
     }
     if (answer.response === 2) await shell.openPath(process.env.FREEHAND_HOME || path.join(os.homedir(), ".freehand"));
-    if (answer.response === 3) await dialog.showMessageBox({ type: "info", message: "Development installation",
-      detail: "Released builds include the CLI. For a source checkout, install it with:\n\n" + INSTALL });
+    if (answer.response === 3) await dialog.showMessageBox({ type: "info", message: "Freehand installation help",
+      detail: installationHelp() });
   }
 }
 ipcMain.handle("file-thumbnail", async (event, file) => {
@@ -448,30 +464,9 @@ ipcMain.handle("ack-ui-state", (event, changes) => {
   if (!trusted(event)) throw new Error("Untrusted window");
   recovery.ack(recoveryPath(), changes);
 });
-let installedUpdates = null;
+// A source preview has no Desktop release channel. Never query the upstream updater.
 async function checkUpdates() {
-  if (DEVELOPMENT) return { message: "Updates are available in installed releases, not development builds." };
-  if (!installedUpdates) {
-    const metadata = require("./package.json");
-    let packageType = process.env.APPIMAGE ? "AppImage" : "";
-    if (process.platform === "linux" && !packageType) {
-      try { packageType = fs.readFileSync(path.join(process.resourcesPath, "package-type"), "utf8").trim(); }
-      catch { /* unpacked Linux builds use manual downloads */ }
-    }
-    const { createUpdates, prepareMacInstall } = require("./updates");
-    installedUpdates = createUpdates({ currentVersion: app.getVersion(),
-      channel: metadata.freehandUpdateChannel, macSigned: metadata.freehandMacSigned === true,
-      platform: process.platform, arch: app.runningUnderARM64Translation ? "arm64" : process.arch, packageType,
-      getUpdater: () => require("electron-updater").autoUpdater,
-      showDialog: (options) => dialog.showMessageBox(win, options), openExternal: (url) => shell.openExternal(url),
-      callService, prepareInstall: () => prepareMacInstall(require("electron").autoUpdater),
-      recoverService: () => restartService(false), saveDrafts: async () => {
-        if (!win || win.isDestroyed()) throw new Error("No window to save");
-        await win.webContents.executeJavaScript("keepDraft(); saveDrafts(); window.freehandStorage?.flush()");
-      },
-    });
-  }
-  return installedUpdates();
+  return { message: "FreeHandWork Desktop is a local preview. Rebuild from a reviewed checkout to update." };
 }
 ipcMain.handle("check-updates", (event) => {
   if (!trusted(event)) throw new Error("Untrusted window");

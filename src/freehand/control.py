@@ -20,15 +20,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 from freehand import attachments, export, hooks, inputs, session, ui
-from freehand.runtime import imagefiles
+from freehand.runtime import filelock, imagefiles, shell as command_shell
 from freehand.runtime.agent import Agent, Cancelled, SessionBusy, image_part
 from freehand.snapshots import SnapshotError, Snapshots
 from freehand.suggestions import Suggestions
-
-try:
-    import fcntl
-except ImportError:  # Windows: no session lock to look at, and so no turn of another process to follow
-    fcntl = None  # type: ignore[assignment]
 
 OUTPUT_MAX = 20000            # characters of a command's output sent to an interface; the whole is in the session
 TAIL_EVERY_S = 0.2            # how often a running command's output file is read for the interface
@@ -56,7 +51,7 @@ def doing(event: dict[str, Any], was: dict[str, Any] | None) -> dict[str, Any] |
         line = description or next((ln.strip() for ln in str(args.get("command") or "").splitlines() if ln.strip()), "")
         if description:
             label = {"label": description}
-        return ({"kind": "command", "text": line[:160], **label} if event.get("name") == "bash"
+        return ({"kind": "command", "text": line[:160], **label} if command_shell.is_shell_tool(event.get("name"))
                 else {"kind": "tool", "text": str(event.get("name") or ""), **label})
     if kind == "retry":
         return {"kind": "retrying", **label}
@@ -133,12 +128,12 @@ def history(d: Path) -> list[dict[str, Any]]:
             out.append({"type": "turn_end", "status": e["status"], "summary": e["summary"], "at": e.get("ts")})
         elif k == "changes":
             out.append({"type": "changes", "files": e["files"], "commit": e.get("commit"), "to": e.get("to")})
-        elif k in ("bash", "apply_patch", "view_image"):
+        elif command_shell.is_shell_tool(k) or k in ("apply_patch", "view_image"):
             r = e.get("result") or {}
             args = e["args"] if "_truncated" not in e["args"] else {"command": e["args"]["_truncated"]}
             entry = {"type": "tool", "name": k, "args": args, "done": bool(r), "ok": True, "status": "",
                      "at": r.get("ts")}
-            if k == "bash" and r:
+            if command_shell.is_shell_tool(k) and r:
                 took = f"{float(r.get('duration_s') or 0):.1f}s"
                 ok = r.get("exit_code") == 0 and not r.get("killed")
                 entry.update(output=clip(export.bash_output(e).rstrip("\n")), ok=ok,
@@ -371,21 +366,20 @@ class Controller:
         """Whether another Freehand process runs a turn of this session now: it holds the session's lock. Looked at
         with a shared lock let go at once, and only when there is reason to (see watch), since the other process
         could not take the lock in the moment this one holds it."""
-        if fcntl is None or self.busy:
+        if self.busy:
             return False
         try:
-            fd = os.open(self.agent.state_dir / "session.lock", os.O_RDONLY)
+            stream = open(self.agent.state_dir / "session.lock", "a+")
         except OSError:
             return False
-        try:
-            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except OSError:
-            return True
-        else:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+        with stream:
+            try:
+                lock = filelock.lock_file(stream, blocking=False, shared=True)
+                lock.__enter__()
+            except (BlockingIOError, OSError):
+                return True
+            lock.__exit__(None, None, None)
             return False
-        finally:
-            os.close(fd)
 
     def mine(self) -> None:
         """What this process wrote to the journal is not another's work."""
@@ -441,13 +435,13 @@ class Controller:
         elif kind == "tool_start":
             self._turn_tools += 1
             self.emit({"type": "tool_start", "name": data["name"], "args": data["args"]})
-            if data["name"] == "bash":
+            if command_shell.is_shell_tool(data["name"]):
                 self.follow_output()
         elif kind == "tool_end":
             if self.tail:
                 self.tail.set()
             output, ok, status = str(data["result"]), True, ""
-            if data["name"] == "bash":
+            if command_shell.is_shell_tool(data["name"]):
                 output, ok, status = ui.bash_parts(output)
             self.emit({"type": "tool_end", "name": data["name"], "output": clip(output), "ok": ok, "status": status})
         elif kind == "compaction_start":
@@ -835,7 +829,7 @@ class Controller:
         if box and box[0].returncode is not None and box[0].returncode < 0:
             output += "\n[stopped]"
         if share:
-            shared = f"I ran this command myself:\n$ {command}\n{output.rstrip()}\n[exit {rc}]"
+            shared = f"I ran this command myself:\n{command_shell.prompt()}{command}\n{output.rstrip()}\n[exit {rc}]"
             with self.lock:
                 if self.busy:
                     self.agent.queue_message(shared)
@@ -847,7 +841,8 @@ class Controller:
                         share, self.elsewhere = False, True
                     else:
                         self.mine()
-        event = {"type": "shell", "command": command, "rc": rc, "output": clip(output.rstrip("\n")), "shared": share}
+        event = {"type": "shell", "name": command_shell.tool_name(), "command": command, "rc": rc,
+                 "output": clip(output.rstrip("\n")), "shared": share}
         self.emit(event)
         return event
 
@@ -1077,7 +1072,7 @@ class Controller:
         workdir = Path(self.agent.cfg.get("workdir") or self.cwd).expanduser().resolve()
         path = Path(raw.removeprefix("file://")).expanduser()
         path = (path if path.is_absolute() else workdir / path).resolve()
-        roots = {workdir.resolve(), self.dir.resolve(), Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()}
+        roots = {workdir.resolve(), self.dir.resolve(), Path(tempfile.gettempdir()).resolve()}
         if (not path.is_file() or (not any(path == r or r in path.parents for r in roots)
                                   and not workbench.in_related_worktree(workdir, path))):
             raise ApiError(404, "No such image here.")

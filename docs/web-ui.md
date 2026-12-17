@@ -93,14 +93,14 @@ add model tools, change messages, or introduce automatic agent workflows.
 - While the model works, its Working line stays at the foot of the turn and what it says comes in above it, the
   words at an even pace; when the turn ends, that folds into the line, which heads the turn as Worked for…, and
   the answer glides into place under it.
-- When **Settings → General → Progress updates** is enabled, bash requires a brief description, shown as the
+- When **Settings → General → Progress updates** is enabled, shell commands require a brief description, shown as the
   running status instead of Working and in Activity. It does not depend on reasoning summaries; the command and
   output are still available by expanding the work. The latest description stays through subsequent model calls,
   until another description or the turn ends; turns without descriptions keep the usual fallback.
 - Web and desktop do not display intermediate reasoning summaries, either live or in historical work. Work uses
-  bash descriptions instead. This does not disable model reasoning, change requests, or remove stored session data;
+  command descriptions instead. This does not disable model reasoning, change requests, or remove stored session data;
   the terminal's `/thinking` setting remains independent.
-- Inside expanded work, each bash step uses its description as its title when available. Open the step to inspect
+- Inside expanded work, each shell step uses its description as its title when available. Open the step to inspect
   the complete original command and its output. Described steps start collapsed, including while running; failed
   steps still open automatically. Older steps without descriptions continue to show the command as their title.
 - Work does not show “Ran X commands” group headers or command totals after Working/Worked. Opening a turn

@@ -52,7 +52,7 @@ SHORTCUTS = [("/", "commands"), ("@", "mention a file"), ("!", "shell command"),
              ("enter", "send"), ("alt+enter", "new line"), ("↑ ↓", "history"), ("ctrl+r", "search history"),
              ("ctrl+g", "edit in $EDITOR"), ("alt+p", "switch model"),
              ("esc", "stop the model"), ("esc esc", "rewind, or clear"), ("ctrl+o", "command output"),
-             ("ctrl+v", "paste an image"), ("pgup pgdn", "scroll"), ("ctrl+f", "search"),
+             ("ctrl+v", "paste text/image"), ("pgup pgdn", "scroll"), ("ctrl+f", "search"),
              ("alt+↑ ↓", "your messages"), ("ctrl+l", "redraw"), ("ctrl+d", "quit")]
 MENU_ROWS = 8
 OSC = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
@@ -163,8 +163,9 @@ class ScreenLog:
     above the input shows the newest lines, or earlier ones while scrolled back (wheel, PgUp/PgDn). Dragging over
     it selects text, copied when the button is released."""
 
-    def __init__(self, on_change: Callable[[], None] = lambda: None) -> None:
+    def __init__(self, on_change: Callable[[], None] = lambda: None, *, encoding: str = "utf-8") -> None:
         self.lines: list[str] = [""]
+        self.encoding = encoding
         self.offset = 0                        # lines scrolled back from the newest
         self.page = 10
         self.top = 0                           # the log line at the pane's first row, as last drawn
@@ -559,20 +560,145 @@ class LogControl(UIControl):
         return False
 
 
-def copy_to_clipboard(text: str, output: Any) -> None:
-    """pbcopy, xclip or wl-copy when there is one; otherwise OSC 52, which asks the terminal itself (also over ssh)."""
+def _copy_windows_clipboard(text: str) -> bool:
+    """Write Unicode text through Win32 so classic Windows Console hosts need not implement OSC 52."""
+    if os.name != "nt":
+        return False
+    import ctypes
+    import time
+    from ctypes import wintypes
+
+    kernel = user = None
+    memory = None
+    opened = False
+    try:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        user = ctypes.WinDLL("user32", use_last_error=True)
+        kernel.GetConsoleWindow.argtypes = []
+        kernel.GetConsoleWindow.restype = wintypes.HWND
+        kernel.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+        kernel.GlobalAlloc.restype = wintypes.HANDLE
+        kernel.GlobalLock.argtypes = [wintypes.HANDLE]
+        kernel.GlobalLock.restype = ctypes.c_void_p
+        kernel.GlobalUnlock.argtypes = [wintypes.HANDLE]
+        kernel.GlobalUnlock.restype = wintypes.BOOL
+        kernel.GlobalFree.argtypes = [wintypes.HANDLE]
+        kernel.GlobalFree.restype = wintypes.HANDLE
+        user.OpenClipboard.argtypes = [wintypes.HWND]
+        user.OpenClipboard.restype = wintypes.BOOL
+        user.IsWindow.argtypes = [wintypes.HWND]
+        user.IsWindow.restype = wintypes.BOOL
+        user.EmptyClipboard.argtypes = []
+        user.EmptyClipboard.restype = wintypes.BOOL
+        user.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+        user.SetClipboardData.restype = wintypes.HANDLE
+        user.CloseClipboard.argtypes = []
+        user.CloseClipboard.restype = wintypes.BOOL
+
+        owner = kernel.GetConsoleWindow()
+        if not owner or not user.IsWindow(owner):
+            return False
+        normalized = text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r\n")
+        payload = normalized.encode("utf-16-le") + b"\0\0"
+        memory = kernel.GlobalAlloc(0x0002, len(payload))       # GMEM_MOVEABLE
+        if not memory:
+            return False
+        pointer = kernel.GlobalLock(memory)
+        if not pointer:
+            return False
+        try:
+            ctypes.memmove(pointer, payload, len(payload))
+        finally:
+            kernel.GlobalUnlock(memory)
+
+        for _ in range(10):
+            if user.OpenClipboard(owner):
+                opened = True
+                break
+            time.sleep(0.01)
+        if not opened or not user.EmptyClipboard() or not user.SetClipboardData(13, memory):
+            return False
+        memory = None                                      # ownership passed to the system clipboard
+        return True
+    except (AttributeError, OSError, TypeError, ValueError, ctypes.ArgumentError):
+        return False
+    finally:
+        if opened and user:
+            user.CloseClipboard()
+        if memory and kernel:
+            kernel.GlobalFree(memory)
+
+
+def _read_windows_clipboard() -> str | None:
+    """Read Unicode text for Ctrl+V in Windows console hosts without bracketed paste."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    import time
+    from ctypes import wintypes
+
+    kernel = user = None
+    opened = False
+    try:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        user = ctypes.WinDLL("user32", use_last_error=True)
+        kernel.GetConsoleWindow.argtypes = []
+        kernel.GetConsoleWindow.restype = wintypes.HWND
+        kernel.GlobalLock.argtypes = [wintypes.HANDLE]
+        kernel.GlobalLock.restype = ctypes.c_void_p
+        kernel.GlobalUnlock.argtypes = [wintypes.HANDLE]
+        kernel.GlobalUnlock.restype = wintypes.BOOL
+        user.OpenClipboard.argtypes = [wintypes.HWND]
+        user.OpenClipboard.restype = wintypes.BOOL
+        user.GetClipboardData.argtypes = [wintypes.UINT]
+        user.GetClipboardData.restype = wintypes.HANDLE
+        user.CloseClipboard.argtypes = []
+        user.CloseClipboard.restype = wintypes.BOOL
+
+        owner = kernel.GetConsoleWindow()
+        for _ in range(10):
+            if user.OpenClipboard(owner):
+                opened = True
+                break
+            time.sleep(0.01)
+        if not opened:
+            return None
+        handle = user.GetClipboardData(13)                      # CF_UNICODETEXT
+        if not handle:
+            return None
+        pointer = kernel.GlobalLock(handle)
+        if not pointer:
+            return None
+        try:
+            text = ctypes.wstring_at(pointer)
+        finally:
+            kernel.GlobalUnlock(handle)
+        return text.replace("\r\n", "\n").replace("\r", "\n") or None
+    except (AttributeError, OSError, TypeError, ValueError, ctypes.ArgumentError):
+        return None
+    finally:
+        if opened and user:
+            user.CloseClipboard()
+
+
+def copy_to_clipboard(text: str, output: Any) -> bool:
+    """Copy locally when possible; otherwise send OSC 52 and return False because the host cannot confirm it."""
     import base64
     import shutil
     import subprocess
+    remote = bool(os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"))
+    if os.name == "nt" and not remote and _copy_windows_clipboard(text):
+        return True
     for cmd in (["pbcopy"], ["wl-copy"], ["xclip", "-selection", "clipboard"]):
-        if shutil.which(cmd[0]) and not os.environ.get("SSH_CONNECTION"):
+        if shutil.which(cmd[0]) and not remote:
             try:
                 subprocess.run(cmd, input=text.encode(), timeout=2, check=True)
-                return
+                return True
             except (OSError, subprocess.SubprocessError):
                 break
     output.write_raw("\x1b]52;c;" + base64.b64encode(text.encode()).decode() + "\x07")
     output.flush()
+    return False
 
 
 class ShellMark(Processor):
@@ -596,7 +722,9 @@ def editor_command(path: str, text: str) -> list[str]:
     import shlex
     import shutil
     raw = os.environ.get("VISUAL") or os.environ.get("EDITOR") or ("nano" if shutil.which("nano") else "vi")
-    argv = shlex.split(raw) or ["vi"]
+    argv = shlex.split(raw, posix=os.name != "nt") or ["vi"]
+    if os.name == "nt":
+        argv = [arg[1:-1] if len(arg) > 1 and arg[0] == arg[-1] and arg[0] in "\"'" else arg for arg in argv]
     lines = text.split("\n")
     line, col = len(lines), len(lines[-1]) + 1
     found = shutil.which(argv[0])
@@ -753,6 +881,7 @@ class InputArea:
         self.help = False
         self.help_page = 0
         self.flash_text, self.flash_until = "", 0.0
+        self.flash_timer: threading.Timer | None = None
         self.last_ctrl_c = 0.0
         self.last_esc = 0.0
         self.slam: meter.Slam | None = None
@@ -762,15 +891,17 @@ class InputArea:
         self.app = Application(layout=Layout(self._layout() if log is None else HSplit([log.window(), self._layout()]),
                                              focused_element=self.input_window),
                                key_bindings=self._bindings(), style=style, erase_when_done=log is None,
-                               full_screen=log is not None, refresh_interval=0.12, input=input, output=output,
+                               full_screen=log is not None, refresh_interval=None, input=input, output=output,
                                mouse_support=Condition(lambda: log is not None and mouse_capture[0]),
                                editing_mode=EditingMode.VI if vim else EditingMode.EMACS)
         if log is not None:
             hold_screen(self.app)
 
             def copied(text: str) -> None:
-                copy_to_clipboard(text, self.app.output)
-                self.flash(f"Copied {len(text)} characters", 2.0)
+                copied = copy_to_clipboard(text, self.app.output)
+                status = (f"Copied {len(text)} characters" if copied else
+                          f"Sent a copy request for {len(text)} characters")
+                self.flash(status, 2.0)
             log.on_copy = copied
         self.app.ttimeoutlen = 0.1            # a lone Esc acts at once; Esc then Enter still adds a line
         self.app.timeoutlen = 0.15            # (Esc is also the start of Esc-Enter: wait for that only briefly)
@@ -917,6 +1048,11 @@ class InputArea:
     def flash(self, text: str, seconds: float = 4.0) -> None:
         self.flash_text, self.flash_until = text, time.time() + seconds
         self.app.invalidate()
+        if self.flash_timer is not None:
+            self.flash_timer.cancel()
+        self.flash_timer = threading.Timer(seconds, self.app.invalidate)
+        self.flash_timer.daemon = True
+        self.flash_timer.start()
 
     def shell_mode(self) -> bool:
         return self.buffer.text.startswith("!")
@@ -1080,6 +1216,15 @@ class InputArea:
         def _(event: Any) -> None:
             self.buffer.insert_text("\n")
 
+        at_start = Condition(lambda: self.buffer.cursor_position == 0 and not self.buffer.selection_state)
+        at_end = Condition(lambda: self.buffer.cursor_position == len(self.buffer.text) and
+                           not self.buffer.selection_state)
+
+        @kb.add("backspace", filter=typing & at_start)
+        @kb.add("delete", filter=typing & at_end)
+        def _(event: Any) -> None:
+            pass
+
         # a paste or an image stands in the input as one placeholder: Backspace or Delete takes it out whole (cut
         # in part, its text went to the model as it stood)
         @kb.add("backspace", filter=typing & Condition(lambda: self._placeholder(True) is not None))
@@ -1177,6 +1322,13 @@ class InputArea:
             token = self.host.paste_image()
             if token:
                 self.buffer.insert_text(token)
+                return
+            text = _read_windows_clipboard()
+            if text is not None:
+                text = text.replace("\r\n", "\n").replace("\r", "\n")
+                self.buffer.insert_text(self.host.on_paste(text))
+            else:
+                self.flash("Clipboard has no text or supported image", 1.5)
 
         @kb.add("c-o")
         def _(event: Any) -> None:

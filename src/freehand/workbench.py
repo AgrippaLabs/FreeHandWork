@@ -17,7 +17,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from freehand import __version__, attachments, limits, safepath, session, workbench_state
-from freehand.runtime import auth
+from freehand.runtime import auth, filelock, shell as command_shell
 from freehand.terminals import Terminal
 
 
@@ -76,10 +76,10 @@ def all_records(trash: bool = False) -> list[dict]:
 
 def run(cwd: Path, args: list[str], timeout: int = 20) -> str:
     try:
-        result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
-                                encoding="utf-8", errors="replace", timeout=timeout,
-                                env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
-                                     "GIT_LITERAL_PATHSPECS": "1", "GIT_TERMINAL_PROMPT": "0"})
+        result = command_shell.run_program(
+            args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace",
+            timeout=timeout, env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+                                  "GIT_LITERAL_PATHSPECS": "1", "GIT_TERMINAL_PROMPT": "0"})
     except subprocess.TimeoutExpired:
         raise WorkbenchError("The operation timed out. Check the terminal before trying it again.", 409) from None
     except OSError:
@@ -360,14 +360,14 @@ def validate_advanced(values: dict) -> None:
 
 def locked(path: Path) -> bool:
     try:
-        import fcntl
-        with (path / ".state" / "session.lock").open("r") as stream:
+        with (path / ".state" / "session.lock").open("a+") as stream:
             try:
-                fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                fcntl.flock(stream, fcntl.LOCK_UN)
-            except BlockingIOError:
+                lock = filelock.lock_file(stream, blocking=False, shared=True)
+                lock.__enter__()
+                lock.__exit__(None, None, None)
+            except (BlockingIOError, OSError):
                 return True
-    except (ImportError, OSError):
+    except OSError:
         pass
     return False
 
@@ -706,7 +706,13 @@ class Workbench:
                 raise WorkbenchError("Unknown terminal operation.")
             return {"ok": True}
         if action == "open-folder":
-            run(cwd, ["/usr/bin/open", str(cwd)] if sys.platform == "darwin" else ["xdg-open", str(cwd)])
+            if os.name == "nt":
+                try:
+                    os.startfile(str(cwd))
+                except OSError as exc:
+                    raise WorkbenchError(f"Could not open this folder: {exc}", 503) from None
+            else:
+                run(cwd, ["/usr/bin/open", str(cwd)] if sys.platform == "darwin" else ["xdg-open", str(cwd)])
             return {"ok": True}
         if action == "editor":
             editor = data.get("editor") or "code"

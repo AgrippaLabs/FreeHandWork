@@ -1,16 +1,9 @@
-# Contributing
+# Contributing to FreeHandWork
 
-This project welcomes contributions and suggestions. Most contributions require you to agree to a Contributor License
-Agreement (CLA) declaring that you have the right to, and actually do, grant us the rights to use your contribution.
-For details, visit https://cla.opensource.microsoft.com.
-
-When you submit a pull request, a CLA bot will automatically determine whether you need to provide a CLA and decorate
-the PR appropriately (e.g., status check, comment). Simply follow the instructions provided by the bot. You will only
-need to do this once across all repos using our CLA.
-
-This project has adopted the [Microsoft Open Source Code of Conduct](https://opensource.microsoft.com/codeofconduct/).
-For more information see the [Code of Conduct FAQ](https://opensource.microsoft.com/codeofconduct/faq/) or contact
-[opencode@microsoft.com](mailto:opencode@microsoft.com) with any additional questions or comments.
+This is an independent Windows fork. For a Windows issue include the commit, host, shell version and a short
+reproduction without private data. For upstream changes follow
+[Microsoft FreeHand’s contribution process](https://github.com/microsoft/FreeHand/blob/main/CONTRIBUTING.md).
+The Microsoft CLA process applies there, not automatically to this fork. See the [review map](docs/fhw.md).
 
 ## Before you write code
 
@@ -31,7 +24,7 @@ Freehand has one design rule: **minimal for the model, complete for the human.**
 ```bash
 uv sync --extra dev
 uv run pyflakes src tests
-uv run pytest -q
+uv run pytest -q --suite=windows  # on Windows; otherwise run the affected tests
 ```
 
 Both checks must pass. For faster local feedback, run `uv run pytest -q --suite=core`; real-browser tests run with
