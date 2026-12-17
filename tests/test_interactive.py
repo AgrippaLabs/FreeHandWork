@@ -11,6 +11,7 @@ import time
 
 import pytest
 from prompt_toolkit.key_binding import KeyPress
+from prompt_toolkit.key_binding.key_processor import _Flush
 from prompt_toolkit.keys import Keys
 from rich.console import Console
 
@@ -423,17 +424,17 @@ def test_esc_esc_rewinds_the_conversation_and_the_files_to_before_a_message(tmp_
         prompt = drv.app.prompt
         app = prompt.app
 
-        def escape():
-            app.key_processor.feed(KeyPress(Keys.Escape))
+        def double_escape():
+            # Resolve both Escape prefixes as standalone keys without scheduling two real-time timers.
+            for _ in range(2):
+                app.key_processor.feed(KeyPress(Keys.Escape))
+                app.key_processor.feed(_Flush)
             app.key_processor.process_keys()
 
-        app.loop.call_soon_threadsafe(escape)
-        wait_until(lambda: prompt.last_esc > 0, what="first Escape to be handled")
-        app.loop.call_soon_threadsafe(escape)
-        wait_until(lambda: not drv.app.prompt.app.is_running, what="the rewind list")
-        time.sleep(0.5)
+        app.loop.call_soon_threadsafe(double_escape)
+        wait_until(lambda: drv.app.asking == "Rewind", what="the rewind list")
         drv.send("\r")                                  # the newest message is selected
-        time.sleep(0.5)
+        wait_until(lambda: (drv.app.asking or "").startswith("Rewind to before"), what="restore options")
         drv.send("\r")                                  # Restore code and conversation
         wait_until(lambda: drv.app.prompt.app.is_running and drv.app.prompt.buffer.text == "second message",
                    what="the message back in the input")
