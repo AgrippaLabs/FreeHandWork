@@ -85,6 +85,9 @@ def test_tools_are_listed_and_called_over_standard_input_and_output(stdio_server
     assert cli.main(["mcp", "call", "files", "echo", '{"text": "hi"}']) == 0
     # the server's notification is passed over, its own request is declined, its environment has the expanded value
     assert capsys.readouterr().out == "hi | roots: -32601 | token: secret-1\n"
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(bytes([255]))))
+    assert cli.main(["mcp", "call", "files", "echo", "-"]) == 2
+    assert "not valid JSON" in capsys.readouterr().err
     monkeypatch.setattr(sys, "stdin", io.StringIO('{"text": "from stdin"}'))
     assert cli.main(["mcp", "call", "files", "echo", "-"]) == 0 and "from stdin |" in capsys.readouterr().out
     assert cli.main(["mcp", "call", "files", "fail"]) == 1 and capsys.readouterr().out == "it broke\n"

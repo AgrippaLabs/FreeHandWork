@@ -420,11 +420,16 @@ def test_esc_esc_rewinds_the_conversation_and_the_files_to_before_a_message(tmp_
         drv.turn("first message")
         drv.turn("second message")
         assert (work / "made.txt").exists()
-        for _ in range(2):                              # a lone Esc from a pipe waits for more input: press it
-            app = drv.app.prompt.app
-            app.loop.call_soon_threadsafe(lambda: (app.key_processor.feed(KeyPress(Keys.Escape)),
-                                                   app.key_processor.process_keys()))
-            time.sleep(0.3)
+        prompt = drv.app.prompt
+        app = prompt.app
+
+        def escape():
+            app.key_processor.feed(KeyPress(Keys.Escape))
+            app.key_processor.process_keys()
+
+        app.loop.call_soon_threadsafe(escape)
+        wait_until(lambda: prompt.last_esc > 0, what="first Escape to be handled")
+        app.loop.call_soon_threadsafe(escape)
         wait_until(lambda: not drv.app.prompt.app.is_running, what="the rewind list")
         time.sleep(0.5)
         drv.send("\r")                                  # the newest message is selected
