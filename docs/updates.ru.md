@@ -27,11 +27,11 @@ $root = Join-Path $env:LOCALAPPDATA 'FreeHandWork-Runtime'
 ```
 
 По умолчанию источник — **локальный клон** с локальной веткой `fhw-stable`. Одной `origin/fhw-stable` недостаточно.
-В ZIP нет веток Git. Если владелец опубликовал канал, можно **вместо этого** задать адрес явно. Замените `OWNER`
-на доверенного владельца. Сам пример не означает, что канал уже опубликован.
+В ZIP нет веток Git. Если владелец опубликовал канал, можно **вместо этого** задать адрес явно.
+Сам пример не означает, что канал уже опубликован.
 
 ```powershell
-.\install-runtime.ps1 -Root $root -Source 'https://github.com/OWNER/FreeHandWork.git' -AddToPath
+.\install-runtime.ps1 -Root $root -Source 'https://github.com/AgrippaLabs/FreeHandWork.git' -AddToPath
 ```
 
 Вы доверяете исходникам выполнение кода с вашими правами. Хеш определяет сборку, но не удостоверяет автора.

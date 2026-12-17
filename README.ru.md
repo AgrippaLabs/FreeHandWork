@@ -86,12 +86,11 @@ freehand
 
 ## Установка с обновлениями
 
-Из распакованного ZIP запустите проверенный установщик. Укажите HTTPS-адрес доверенного репозитория
-`https://github.com/OWNER/FreeHandWork.git` с опубликованной веткой `fhw-stable` (**Code → HTTPS**).
+В распакованном ZIP проверьте установщик. Команды ниже используют ветку `fhw-stable` AgrippaLabs.
 Нужны Git, Python 3.12 с `py.exe` и uv. При отсутствии Git не нужно сначала клонировать проект.
 
 ```powershell
-$url = Read-Host 'GitHub HTTPS clone URL'
+$url = 'https://github.com/AgrippaLabs/FreeHandWork.git'
 $root = Join-Path $env:LOCALAPPDATA 'FreeHandWork-Runtime'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-runtime.ps1 -Root $root -Source $url -AddToPath
 & "$root\bin\freehand.cmd" --version

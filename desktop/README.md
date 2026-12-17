@@ -2,7 +2,7 @@
 
 Local evaluation only. This fork distributes no Desktop binaries. The preview has its own app ID and does not
 check Microsoft releases. `FreeHandWork-Preview-VERSION.exe` is a local Windows x64 build, not a signed release.
-Use a separate `FREEHAND_HOME` for testing: CLI data is otherwise shared. The package homepage credits upstream.
+Use a separate `FREEHAND_HOME` for testing: CLI data is otherwise shared.
 
 A window around `freehand web`. The Electron shell has no agent logic: released builds include the CLI, while a
 development checkout prefers its own `.venv` CLI, then an installed `freehand`. It asks for the background server

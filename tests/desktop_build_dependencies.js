@@ -61,7 +61,7 @@ async function validateLinuxPackageMetadata() {
       name: config.name,
       maintainer: config.author,
       vendor: config.author,
-      url: "https://github.com/microsoft/FreeHand",
+      url: "https://github.com/AgrippaLabs/FreeHandWork",
     });
   }
 }

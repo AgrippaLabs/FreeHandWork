@@ -36,6 +36,8 @@ dependencies = [
 ]
 
 [project.urls]
+Homepage = "https://github.com/AgrippaLabs/FreeHandWork"
+Issues = "https://github.com/AgrippaLabs/FreeHandWork/issues"
 Upstream = "https://github.com/microsoft/FreeHand"
 
 [project.scripts]

@@ -89,12 +89,11 @@ Inside FreeHand, `!$PSVersionTable.PSVersion` checks the shell used for commands
 
 ## Install with updates
 
-Run the reviewed installer from the extracted ZIP. Paste the trusted repository URL from **Code → HTTPS**:
-`https://github.com/OWNER/FreeHandWork.git` with a published `fhw-stable` branch.
+From the extracted ZIP, review the installer. The following commands use the AgrippaLabs `fhw-stable` branch.
 Requires Git, Python 3.12 with `py.exe` and uv. You do not need Git beforehand to download the ZIP.
 
 ```powershell
-$url = Read-Host 'GitHub HTTPS clone URL'
+$url = 'https://github.com/AgrippaLabs/FreeHandWork.git'
 $root = Join-Path $env:LOCALAPPDATA 'FreeHandWork-Runtime'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-runtime.ps1 -Root $root -Source $url -AddToPath
 & "$root\bin\freehand.cmd" --version

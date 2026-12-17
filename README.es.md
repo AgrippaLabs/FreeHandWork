@@ -49,12 +49,12 @@ No es una distribución oficial de Microsoft. El paquete freehand-ai de PyPI ins
 
 ## Actualizaciones y reversión
 
-Python 3.12 (`py.exe`) · Git · uv · `https://github.com/OWNER/FreeHandWork.git`
+Python 3.12 (`py.exe`) · Git · uv
 
-Desde el ZIP revisado, usa la URL HTTPS de un repositorio de confianza con rama `fhw-stable`.
+Desde el ZIP revisado, instala la versión de `fhw-stable` de AgrippaLabs.
 
 ```powershell
-$url = Read-Host 'GitHub HTTPS clone URL'
+$url = 'https://github.com/AgrippaLabs/FreeHandWork.git'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-runtime.ps1 -Source $url -AddToPath
 ```
 

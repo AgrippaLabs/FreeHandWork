@@ -89,6 +89,7 @@ def test_fork_landing_pages_link_the_banner_install_guide_and_each_other():
         for required in ("WinGet", "install-runtime.ps1", "freehand update --check", "freehand update --rollback",
                          "uninstall.ps1", "-RemoveFromPath", "fhw-stable", "ConPTY"):
             assert required in text, (page.name, required)
+        assert "https://github.com/AgrippaLabs/FreeHandWork.git" in text
         for link in re.findall(r"\]\(([^)]+)\)", text):
             if not link.startswith(("https://", "#")):
                 assert (ROOT / link.split("#")[0]).is_file(), (page, link)

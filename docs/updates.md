@@ -27,10 +27,10 @@ $root = Join-Path $env:LOCALAPPDATA 'FreeHandWork-Runtime'
 
 By default the source is **the local checkout**. It must have a local `fhw-stable` branch, not just
 `origin/fhw-stable`. Local installations see promotions only when the local branch advances. A source ZIP has no Git
-refs. To follow a published fork directly, use the following **instead**, replacing `OWNER` with its trusted owner:
+refs. To follow the AgrippaLabs channel directly once published, use this **instead**:
 
 ```powershell
-.\install-runtime.ps1 -Root $root -Source 'https://github.com/OWNER/FreeHandWork.git' -AddToPath
+.\install-runtime.ps1 -Root $root -Source 'https://github.com/AgrippaLabs/FreeHandWork.git' -AddToPath
 ```
 
 Only use a source you trust to execute code as your account. A commit hash identifies contents, not the author.

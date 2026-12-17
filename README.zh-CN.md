@@ -48,12 +48,12 @@ freehand
 
 ## 更新与回滚
 
-Python 3.12 (`py.exe`) · Git · uv · `https://github.com/OWNER/FreeHandWork.git`
+Python 3.12 (`py.exe`) · Git · uv
 
-在已检查的 ZIP 解压目录中，输入发布了 `fhw-stable` 分支的可信仓库的 HTTPS 地址。
+在已检查的 ZIP 解压目录中安装 AgrippaLabs 的 `fhw-stable` 版本。
 
 ```powershell
-$url = Read-Host 'GitHub HTTPS clone URL'
+$url = 'https://github.com/AgrippaLabs/FreeHandWork.git'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-runtime.ps1 -Source $url -AddToPath
 ```
 

@@ -3,7 +3,7 @@
   "productName": "FreeHandWork Preview",
   "version": "0.1.5",
   "description": "A local-first AI workbench with a bundled Freehand CLI.",
-  "homepage": "https://github.com/microsoft/FreeHand",
+  "homepage": "https://github.com/AgrippaLabs/FreeHandWork",
   "license": "MIT",
   "private": true,
   "main": "main.js",

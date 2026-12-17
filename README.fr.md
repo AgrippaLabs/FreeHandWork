@@ -49,12 +49,12 @@ Ce projet est indépendant de Microsoft. Le paquet PyPI freehand-ai installe la 
 
 ## Mises à jour et retour arrière
 
-Python 3.12 (`py.exe`) · Git · uv · `https://github.com/OWNER/FreeHandWork.git`
+Python 3.12 (`py.exe`) · Git · uv
 
-Depuis le ZIP vérifié, indiquez l’URL HTTPS d’un dépôt de confiance publiant `fhw-stable`.
+Depuis le ZIP vérifié, installez la version `fhw-stable` d’AgrippaLabs.
 
 ```powershell
-$url = Read-Host 'GitHub HTTPS clone URL'
+$url = 'https://github.com/AgrippaLabs/FreeHandWork.git'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-runtime.ps1 -Source $url -AddToPath
 ```
 

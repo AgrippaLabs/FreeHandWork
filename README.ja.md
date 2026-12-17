@@ -48,12 +48,12 @@ Microsoft の公式版ではありません。PyPI の freehand-ai は元のプ�
 
 ## 更新とロールバック
 
-Python 3.12 (`py.exe`) · Git · uv · `https://github.com/OWNER/FreeHandWork.git`
+Python 3.12 (`py.exe`) · Git · uv
 
-確認済みの ZIP を展開し、`fhw-stable` を公開する信頼できるリポジトリの HTTPS URL を入力してください。
+確認済みの ZIP から AgrippaLabs の `fhw-stable` をインストールします。
 
 ```powershell
-$url = Read-Host 'GitHub HTTPS clone URL'
+$url = 'https://github.com/AgrippaLabs/FreeHandWork.git'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-runtime.ps1 -Source $url -AddToPath
 ```
 

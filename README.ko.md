@@ -48,12 +48,12 @@ Microsoft 공식 배포판이 아닙니다. PyPI의 freehand-ai는 원본 프로
 
 ## 업데이트와 롤백
 
-Python 3.12 (`py.exe`) · Git · uv · `https://github.com/OWNER/FreeHandWork.git`
+Python 3.12 (`py.exe`) · Git · uv
 
-검토한 ZIP 폴더에서 `fhw-stable` 브랜치가 있는 신뢰할 수 있는 저장소의 HTTPS 주소를 입력하세요.
+검토한 ZIP 폴더에서 AgrippaLabs의 `fhw-stable` 버전을 설치하세요.
 
 ```powershell
-$url = Read-Host 'GitHub HTTPS clone URL'
+$url = 'https://github.com/AgrippaLabs/FreeHandWork.git'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-runtime.ps1 -Source $url -AddToPath
 ```
 

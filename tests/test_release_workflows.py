@@ -209,7 +209,7 @@ def test_desktop_preview_has_no_updater_or_upstream_identity():
 def test_linux_desktop_release_builds_and_collects_rpm_alongside_existing_formats():
     package = json.loads((ROOT / "desktop" / "package.json").read_text())
     assert package["build"]["linux"]["target"] == ["AppImage", "deb", "rpm"]
-    assert package["homepage"] == "https://github.com/microsoft/FreeHand"
+    assert package["homepage"] == "https://github.com/AgrippaLabs/FreeHandWork"
     assert package["build"]["linux"]["maintainer"] == "FreeHandWork maintainers"
 
     source = (WORKFLOWS / "desktop-release.yml").read_text()
