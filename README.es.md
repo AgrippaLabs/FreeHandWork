@@ -5,6 +5,8 @@
 
 ![FreeHandWork](docs/assets/fhw.svg)
 
+[0.1.5 · Windows Community Preview](docs/releases/0.1.5-fhw.1.md)
+
 [Actualizaciones y reversión · Windows CLI](docs/updates.md)
 
 **Una versión comunitaria para Windows con PowerShell nativo, sin WSL ni Git Bash.**

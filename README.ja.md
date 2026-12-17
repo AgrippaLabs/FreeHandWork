@@ -5,6 +5,8 @@
 
 ![FreeHandWork](docs/assets/fhw.svg)
 
+[0.1.5 · Windows Community Preview](docs/releases/0.1.5-fhw.1.md)
+
 [更新とロールバック · Windows CLI](docs/updates.md)
 
 **Windows で PowerShell を使える独立したコミュニティ版です。WSL も Git Bash も不要です。**

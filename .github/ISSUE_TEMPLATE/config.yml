@@ -1,5 +1,2 @@
 blank_issues_enabled: false
-contact_links:
-  - name: Upstream Microsoft security reporting
-    url: https://aka.ms/SECURITY.md
-    about: For fork-specific concerns read SECURITY.md. Never disclose details in public issues.
+# For this fork, follow SECURITY.md. Do not direct private reports to public issues.

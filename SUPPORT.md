@@ -12,6 +12,13 @@ For help and questions about using this project, open an issue with the question
 
 Security problems are not reported in issues: see [SECURITY.md](SECURITY.md).
 
+## Maintainers
+
+- **whiteengineer** — <rezidento.666@gmail.com>
+- **dedengineer** — <wifidead@gmail.com>
+
+Never send credentials, session transcripts or private source code. See [community conduct](CODE_OF_CONDUCT.md).
+
 ## Scope
 
 Support for this project is limited to the resources listed above.

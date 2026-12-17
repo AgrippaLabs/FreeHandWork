@@ -5,6 +5,8 @@
 
 ![FreeHandWork — Windows, PowerShell и ConPTY](docs/assets/fhw.svg)
 
+[0.1.5 · Windows Community Preview](docs/releases/0.1.5-fhw.1.md)
+
 **Работайте с кодом в привычном терминале Windows.** Попросите агента разобраться в проекте,
 внести изменения или запустить тесты. Команды выполняются в PowerShell без WSL и Git Bash.
 

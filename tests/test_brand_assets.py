@@ -92,3 +92,12 @@ def test_fork_landing_pages_link_the_banner_install_guide_and_each_other():
         for link in re.findall(r"\]\(([^)]+)\)", text):
             if not link.startswith(("https://", "#")):
                 assert (ROOT / link.split("#")[0]).is_file(), (page, link)
+
+
+def test_fork_guides_install_the_reviewed_source():
+    docker = (ROOT / "docs/container.md").read_text(encoding="utf-8")
+    harbor = (ROOT / "docs/benchmarks.md").read_text(encoding="utf-8")
+    assert "COPY src/freehand/" in docker and "pip install --no-cache-dir /opt/fhw" in docker
+    assert "python -m pip install . harbor" in harbor
+    assert "git+https://github.com/microsoft/FreeHand" not in docker + harbor
+    assert (ROOT / "docs/releases/0.1.5-fhw.1.md").is_file()

@@ -1,10 +1,11 @@
-# Microsoft Open Source Code of Conduct
+# FreeHandWork community conduct
 
-This project has adopted the [Microsoft Open Source Code of Conduct](https://opensource.microsoft.com/codeofconduct/).
+Be respectful in issues, pull requests and discussions. Critique code and ideas, not people. Harassment,
+threats, discriminatory language and sharing private information without permission are not acceptable.
 
-Resources:
+Report concerns privately to **whiteengineer** (rezidento.666@gmail.com) or **dedengineer** (wifidead@gmail.com).
+If one maintainer is involved, contact the other. Include only the context necessary for review. The maintainers
+may remove content or restrict participation. Do not post private reports in issues.
 
-- [Microsoft Open Source Code of Conduct](https://opensource.microsoft.com/codeofconduct/)
-- [Microsoft Code of Conduct FAQ](https://opensource.microsoft.com/codeofconduct/faq/)
-- Contact [opencode@microsoft.com](mailto:opencode@microsoft.com) with questions or concerns
-- Employees can reach out at [aka.ms/opensource/moderation-support](https://aka.ms/opensource/moderation-support)
+For software vulnerabilities see [SECURITY.md](SECURITY.md). This community is moderated independently of
+Microsoft. The [upstream code of conduct](https://opensource.microsoft.com/codeofconduct/) applies upstream.

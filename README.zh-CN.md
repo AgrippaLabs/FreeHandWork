@@ -5,6 +5,8 @@
 
 ![FreeHandWork](docs/assets/fhw.svg)
 
+[0.1.5 · Windows Community Preview](docs/releases/0.1.5-fhw.1.md)
+
 [更新和回滚 · Windows CLI](docs/updates.md)
 
 **独立社区分支，在 Windows 上直接使用 PowerShell，无需 WSL 或 Git Bash。**
