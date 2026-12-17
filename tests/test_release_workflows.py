@@ -25,7 +25,7 @@ def job(source, name):
     return match.group(1)
 
 
-@pytest.mark.parametrize("workflow,publisher", [("release.yml", "pypi"), ("desktop-release.yml", "package")])
+@pytest.mark.parametrize("workflow,publisher", [("release.yml", "verify"), ("desktop-release.yml", "package")])
 def test_publishers_require_the_shared_checks_on_the_release_ref(workflow, publisher):
     source = (WORKFLOWS / workflow).read_text()
     checks = job(source, "checks")
@@ -234,7 +234,9 @@ def test_linux_desktop_release_builds_and_collects_rpm_alongside_existing_format
 def test_upstream_publication_and_live_calls_are_not_enabled_on_forks():
     upstream = "github.repository == 'microsoft/FreeHand'"
     release = (WORKFLOWS / "release.yml").read_text()
-    assert f"- if: {upstream}\n        run: uv publish" in job(release, "pypi")
+    assert 'tags: ["v*-fhw.*"]' in release
+    assert "uv publish" not in release and ": write" not in release
+    assert "persist-credentials: false" in job(release, "verify")
     desktop = (WORKFLOWS / "desktop-release.yml").read_text()
     assert f"if: inputs.publish && {upstream}" in job(desktop, "publish")
     assert f"if: {upstream}" in job((WORKFLOWS / "nightly-live.yml").read_text(), "smoke")
@@ -244,3 +246,22 @@ def test_prerequisite_tests_are_in_the_native_windows_suite():
     source = (ROOT / "tests/test_installer_prerequisites.py").read_text(encoding="utf-8")
     assert "pytestmark = pytest.mark.windows" in source.splitlines()
     assert "pytest -q --suite=windows" in (WORKFLOWS / "ci.yml").read_text()
+
+
+@pytest.mark.parametrize("tag,valid", [
+    (f"v{__version__}-fhw.1", True), (f"v{__version__}-fhw.12", True), (f"v{__version__}", False),
+    (f"v{__version__}-fhw.0", False), ("v0.0.0-fhw.1", False), (f"v{__version__}-fhw.1x", False),
+])
+def test_source_release_version_gate(tag, valid):
+    import os
+    import subprocess
+    import sys
+    import textwrap
+
+    verify = job((WORKFLOWS / "release.yml").read_text(), "verify")
+    code = textwrap.dedent(verify.split("run: |", 1)[1])
+    result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=dict(os.environ, GITHUB_REF_NAME=tag),
+                            capture_output=True, text=True, timeout=15)
+    assert (result.returncode == 0) == valid, result.stderr
+    if not valid:
+        assert "positive release number" in result.stderr
