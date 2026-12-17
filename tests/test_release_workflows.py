@@ -39,6 +39,7 @@ def test_publishers_require_the_shared_checks_on_the_release_ref(workflow, publi
 def test_shared_checks_cover_supported_platforms_browser_runtime_install_and_dependencies():
     source = (WORKFLOWS / "ci.yml").read_text()
     assert "  workflow_call:\n" in source
+    assert "  workflow_dispatch:\n" in source
     tests = job(source, "core")
     assert "os: [ubuntu-latest, macos-latest]" in tests
     assert 'python: ["3.10", "3.14"]' in tests
