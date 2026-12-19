@@ -24,17 +24,30 @@ small,footer{font-size:.9rem}p{max-width:74ch}details{border-top:1px solid #c4d0
 <main><section class="hero"><div><p class="label">Windows community preview · 0.1.5</p>
 <h1>FreeHandWork</h1><h2>Run FreeHand in PowerShell.</h2>
 <p>Explore code, edit files and run tests on Windows without WSL or Git Bash. An independent fork of <a href="https://github.com/microsoft/FreeHand">Microsoft FreeHand</a>, not a Microsoft distribution.</p>
-<div class="buttons"><a class="primary" href="https://github.com/AgrippaLabs/FreeHandWork/releases/download/v0.1.5-fhw.1/FreeHandWork-0.1.5-fhw.1-source.zip">Download source ZIP ↓</a><a href="https://github.com/AgrippaLabs/FreeHandWork/releases/tag/v0.1.5-fhw.1">Release notes</a></div>
+<div class="buttons"><a class="primary" href="https://github.com/AgrippaLabs/FreeHandWork/releases/download/v0.1.5-fhw.1/FreeHandWork-0.1.5-fhw.1-source.zip">Download source ZIP ↓</a><a href="https://github.com/AgrippaLabs/FreeHandWork/releases/tag/v0.1.5-fhw.1">Release notes</a><a href="#install">Install or update</a></div>
 <small>Windows 10 tested · Source only · No signed Desktop installer</small></div>
 <div class="console"><small>PowerShell  /  managed CLI</small><br><br><b>PS &gt;</b> freehand --version<br>FreeHandWork 0.1.5 (build 2101f32c6a26)<br><br><b>PS &gt;</b> freehand update --check<br>FHW stable: 2101f32c6a26 (up to date)<br><br><b>PS &gt; ▋</b></div></section>
 <section class="grid"><div><h3>Native commands</h3>PowerShell 7 or Windows PowerShell 5.1. No translation to Bash.</div><div><h3>Windows terminal</h3>ConPTY connects the web terminal to Windows. Work with Unicode paths and filenames.</div><div><h3>Local rollback</h3>Managed installs keep the previous build so you can switch back offline.</div></section>
-<section id="install"><h2>Install the Windows CLI</h2><p>Extract the source ZIP. Review the scripts and open PowerShell in the extracted folder. For a managed installation, use Python 3.12 with the Python launcher, Git and uv.</p>
+<section id="install"><h2>Install or update on Windows</h2>
+<p><strong>Available now: 0.1.5</strong> · <a href="https://github.com/AgrippaLabs/FreeHandWork/releases/download/v0.1.5-fhw.1/FreeHandWork-0.1.5-fhw.1-source.zip">Download the source ZIP</a></p>
+<p><a href="https://github.com/AgrippaLabs/FreeHandWork/pull/5">0.1.6 release candidate</a> is under review. It includes session recovery improvements and manual ChatGPT account switching. The stable installer does not install this candidate.</p>
+<h3>Already installed?</h3>
+<p>For a managed install in the default folder below, run these commands in PowerShell. If you chose another folder, change <code>$root</code>.</p>
+<pre><code>$root = Join-Path $env:LOCALAPPDATA 'FreeHandWork-Runtime'
+&amp; "$root\bin\freehand.cmd" update --check</code></pre>
+<p>To apply an available update, run the following command and restart FreeHandWork.</p>
+<pre><code>&amp; "$root\bin\freehand.cmd" update</code></pre>
+<p><a href="https://github.com/AgrippaLabs/FreeHandWork/blob/fhw-stable/docs/updates.md">Update channels and offline rollback</a> · Standalone ZIP copies do not update automatically.</p>
+<h3>First installation</h3>
+<p>Use Windows PowerShell 5.1 or PowerShell 7. You need Python 3.12 with the Python launcher, Git and uv. No WSL or Git Bash is required.</p>
+<details><summary>Verify this release ZIP (SHA-256)</summary><code>7bbe9be0f6166963ba2fee7be2ead534e11300901b949155cfcd328475f07e56</code><p>Compare with <code>Get-FileHash .\FreeHandWork-0.1.5-fhw.1-source.zip</code>. This digest only covers the named attachment. <a href="https://github.com/AgrippaLabs/FreeHandWork/releases/download/v0.1.5-fhw.1/FreeHandWork-0.1.5-fhw.1-source.zip.sha256">Checksum file</a></p></details>
+<p>Extract the ZIP, review the scripts and open PowerShell in the folder containing <code>install-runtime.ps1</code>.</p>
 <pre><code>$root = Join-Path $env:LOCALAPPDATA 'FreeHandWork-Runtime'
 .\install-runtime.ps1 -Root $root -Source 'https://github.com/AgrippaLabs/FreeHandWork.git'
 &amp; "$root\bin\freehand.cmd" --version</code></pre>
 <p>This leaves your PATH unchanged. The managed installer downloads the current <code>fhw-stable</code> build, which may be newer than this ZIP. For a standalone copy, follow the <a href="https://github.com/AgrippaLabs/FreeHandWork/blob/v0.1.5-fhw.1/docs/windows.md">Windows guide</a>.</p>
 <p>Use trusted projects. Commands run with your permissions and source code may be sent to your model provider. <a href="https://github.com/AgrippaLabs/FreeHandWork/blob/v0.1.5-fhw.1/docs/security.md">Read the security guide</a>.</p>
-<details><summary>Verify this release ZIP (SHA-256)</summary><code>7bbe9be0f6166963ba2fee7be2ead534e11300901b949155cfcd328475f07e56</code><p>Compare with <code>Get-FileHash .\FreeHandWork-0.1.5-fhw.1-source.zip</code>. This digest only covers the named attachment. <a href="https://github.com/AgrippaLabs/FreeHandWork/releases/download/v0.1.5-fhw.1/FreeHandWork-0.1.5-fhw.1-source.zip.sha256">Checksum file</a></p></details></section>
+</section>
 <section id="docs"><h2>Quick start in seven languages</h2><nav aria-label="Languages"><a lang="en" href="https://github.com/AgrippaLabs/FreeHandWork/blob/v0.1.5-fhw.1/README.md">English</a> <a lang="ru" href="https://github.com/AgrippaLabs/FreeHandWork/blob/v0.1.5-fhw.1/README.ru.md">Русский</a> <a lang="zh-CN" href="https://github.com/AgrippaLabs/FreeHandWork/blob/v0.1.5-fhw.1/README.zh-CN.md">简体中文</a> <a lang="ja" href="https://github.com/AgrippaLabs/FreeHandWork/blob/v0.1.5-fhw.1/README.ja.md">日本語</a> <a lang="ko" href="https://github.com/AgrippaLabs/FreeHandWork/blob/v0.1.5-fhw.1/README.ko.md">한국어</a> <a lang="es" href="https://github.com/AgrippaLabs/FreeHandWork/blob/v0.1.5-fhw.1/README.es.md">Español</a> <a lang="fr" href="https://github.com/AgrippaLabs/FreeHandWork/blob/v0.1.5-fhw.1/README.fr.md">Français</a> </nav><p><a href="https://github.com/AgrippaLabs/FreeHandWork/blob/v0.1.5-fhw.1/docs/fhw.md">Architecture</a> · <a href="https://github.com/AgrippaLabs/FreeHandWork/blob/v0.1.5-fhw.1/docs/updates.md">Updates</a> · <a href="https://github.com/AgrippaLabs/FreeHandWork/blob/v0.1.5-fhw.1/docs/windows10-validation.md">Windows 10 validation</a> · <a href="https://github.com/AgrippaLabs/FreeHandWork/releases">Version history</a></p></section>
 <section id="faq"><h2>Common questions</h2>
 <details><summary>Is this an official Microsoft build?</summary><p>No. AgrippaLabs maintains this independent community fork. The original project is <a href="https://github.com/microsoft/FreeHand">Microsoft FreeHand</a>.</p></details>
