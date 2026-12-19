@@ -75,12 +75,13 @@ The built-in adapter is `freehand.integrations.harbor:FreehandAgent`. It copies 
 container, writes `task.md` and `config.json`, and starts the same `src/run.sh` as above. It reports token counts
 and cost to Harbor and downloads the session to the `harness/` subdirectory of the trial's agent logs.
 
-Harbor is not a dependency of Freehand. Install it alongside Freehand on the host running the benchmark (Python 3.12+).
+Use a fresh Python 3.12+ environment on the benchmark host. Run the commands from the root of your reviewed
+FreeHandWork checkout to install this fork alongside Harbor.
 Set `TASK_DIR` to the Harbor task directory and `API_BASE` to the proxy URL as above. If the proxy handles
 authentication, leave `OPENAI_API_KEY` unset inside the task container.
 
 ```bash
-pip install git+https://github.com/microsoft/FreeHand harbor
+python -m pip install . harbor
 harbor run -p "$TASK_DIR" -a freehand.integrations.harbor:FreehandAgent -m gpt-6-astra \
   --ak reasoning_effort=high --ak api_base="$API_BASE"
 ```
