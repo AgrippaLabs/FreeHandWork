@@ -652,7 +652,7 @@ class Hub:
 
         def run() -> None:
             try:
-                auth.login(auth.Store(), open_browser=opened, notify=lambda text: None)
+                auth.login(auth.Store(), new_account=True, open_browser=opened, notify=lambda text: None)
                 state["done"] = True
             except Exception as exc:  # noqa: BLE001  (AuthError, a port in use, no network: all are told to the person)
                 state["error"] = str(exc) or exc.__class__.__name__
