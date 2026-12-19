@@ -7,7 +7,7 @@
 
 **[Скачать стабильную версию (ZIP)](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
 
-[0.1.5 · Windows Community Preview](docs/releases/0.1.5-fhw.1.md)
+[0.1.6 · Windows Community Preview](docs/releases/0.1.6-fhw.1.md)
 
 **Работайте с кодом в привычном терминале Windows.** Попросите агента разобраться в проекте,
 внести изменения или запустить тесты. Команды выполняются в PowerShell без WSL и Git Bash.
@@ -127,7 +127,7 @@ freehand --version
 [Сборка Desktop](desktop/README.md) (Node 22.12+) · [Помощь](SUPPORT.md) · [Участие](CONTRIBUTING.md)
 
 Независимый проект сообщества, а не официальный выпуск Microsoft. Основа —
-[Microsoft FreeHand](https://github.com/microsoft/FreeHand/tree/f0e2395).
+[Microsoft FreeHand](https://github.com/microsoft/FreeHand/tree/e4bfb39).
 Имена пакета и CLI сохранены для совместимости.
 [Лицензия MIT](LICENSE) · [Компоненты](THIRD_PARTY_NOTICES.md) · [Безопасность](SECURITY.md)
 
