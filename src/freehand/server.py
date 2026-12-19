@@ -652,7 +652,7 @@ class Hub:
 
         def run() -> None:
             try:
-                auth.login(auth.Store(), open_browser=opened, notify=lambda text: None)
+                auth.login(auth.Store(), new_account=True, open_browser=opened, notify=lambda text: None)
                 state["done"] = True
             except Exception as exc:  # noqa: BLE001  (AuthError, a port in use, no network: all are told to the person)
                 state["error"] = str(exc) or exc.__class__.__name__
@@ -967,7 +967,20 @@ class Handler(BaseHTTPRequestHandler):
                                  for t in tools]})
         elif len(parts) == 3 and parts[:2] == ["api", "sessions"]:
             c = hub.controller(parts[2])
-            self.json({"state": c.state(), "history": history(c.dir),
+            if query.get("history") in ("recent", "sent"):
+                before = query.get("before", "")
+                sent_only = query["history"] == "sent"
+                if (before or sent_only) and not re.fullmatch(r"[0-9]{1,12}:[0-9]{1,20}", before):
+                    raise ApiError(400, "Invalid history cursor.")
+                page = c.history_index.page(c.dir, before, sent_only=sent_only)
+                if page is None:
+                    raise ApiError(409, "Conversation changed. Reopen it to see earlier messages.", "history_changed")
+                if before:
+                    self.json(page)
+                    return
+            else:
+                page = {"history": history(c.dir)}
+            self.json({"state": c.state(), **page,
                        "asset_ticket": hub.issue_ticket(f"/api/sessions/{parts[2]}/"),
                        "asset_ticket_expires_in": TICKET_TTL_S})
         elif len(parts) == 5 and parts[:2] == ["api", "sessions"] and parts[3] in ("images", "queued-images"):

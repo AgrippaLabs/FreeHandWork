@@ -179,3 +179,48 @@ def test_the_home_is_private_to_its_owner_even_if_an_older_version_left_it_open(
     monkeypatch.setenv("FREEHAND_HOME", str(old))
     auth.home()
     assert stat.S_IMODE(old.stat().st_mode) == 0o700
+
+
+def test_interactive_login_after_logout_does_not_pin_previous_account(fake_auth, isolated_home, monkeypatch):
+    from freehand import ui
+
+    store = auth.Store()
+    auth.login(store, port=0, open_browser=browser(fake_auth), notify=lambda s: None)
+    auth.logout(store)
+    seen = {}
+    login = auth.login
+
+    def simulate(store, **kwargs):
+        kwargs.update(port=0, open_browser=browser(fake_auth, seen=seen), notify=lambda s: None)
+        return login(store, **kwargs)
+
+    monkeypatch.setattr(ui.auth, "login", simulate)
+    app = object.__new__(ui.Interactive)
+    app.wait = lambda label, run: (True, run())
+    app.say = lambda *args: None
+    app.login_chatgpt()
+    assert seen["client_id"] == auth.DYNAMIC_CLIENT_ID and "login_hint" not in seen
+
+
+def test_logout_api_then_chatgpt_offline(isolated_home, monkeypatch):
+    from types import SimpleNamespace
+    from freehand import ui
+
+    signed_in_store(isolated_home)
+    store = auth.Store()
+    store.set_api_key("OPENAI_API_KEY", "dummy")
+    app = object.__new__(ui.Interactive)
+    app.agent = SimpleNamespace(cfg={"auth": "chatgpt"})
+    app.select = lambda *args, **kwargs: 1
+    app.wait = lambda label, run: (True, run())
+    app.say = lambda *args: None
+    app.logout()
+    assert not store.api_keys() and store.has_login()
+
+    def offline(*args, **kwargs):
+        assert not store.has_login()
+        raise TimeoutError
+
+    monkeypatch.setattr(auth, "get_json", offline)
+    app.logout()
+    assert not store.has_login() and not store.api_keys()

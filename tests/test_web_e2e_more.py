@@ -524,6 +524,18 @@ def test_sessions_are_pinned_and_archived_from_their_menu(tmp_path, isolated_hom
         stop(httpd, srv)
 
 
+def test_chatgpt_slash_commands(tmp_path, isolated_home, page):
+    srv = FakeResponses([])
+    httpd, hub = serve(tmp_path, srv.url, page)
+    try:
+        assert page.eval("runCommand('/logout')") == "ran"
+        page.wait_for("document.body.innerText.includes('Not signed in to ChatGPT.')")
+        assert page.eval("runCommand('/login')") == "ran"
+        page.wait_for("document.querySelector('#dialog')?.innerText.includes('ChatGPT')")
+    finally:
+        stop(httpd, srv)
+
+
 def test_slash_commands_that_are_messages_are_offered_and_sent_as_their_text(tmp_path, isolated_home, page):
     srv = FakeResponses([[say("hello sent")]])
     mine = isolated_home / "commands"
