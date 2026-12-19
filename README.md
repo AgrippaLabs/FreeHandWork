@@ -7,7 +7,7 @@
 
 **[Download stable ZIP](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
 
-[0.1.5 · Windows Community Preview](docs/releases/0.1.5-fhw.1.md)
+[0.1.6 · Windows Community Preview](docs/releases/0.1.6-fhw.1.md)
 
 **A coding agent in your Windows terminal.** Explore a codebase, edit files and run tests in native PowerShell.
 No WSL, no Git Bash, no shell translation.
@@ -131,9 +131,9 @@ for managed installs. Session data is retained.
 
 ## Origin and license
 
-Independent fork of [Microsoft FreeHand](https://github.com/microsoft/FreeHand/tree/f0e2395), not affiliated with or
+Independent fork of [Microsoft FreeHand](https://github.com/microsoft/FreeHand/tree/e4bfb39), not affiliated with or
 endorsed by Microsoft. The CLI and package retain upstream names for compatibility. The upstream
-[v0.1.5 preview](https://github.com/microsoft/FreeHand/releases/tag/v0.1.5) is not a release of this fork.
+[v0.1.6 preview](https://github.com/microsoft/FreeHand/releases/tag/v0.1.6) is not a release of this fork.
 [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Reporting security issues](SECURITY.md)
 
 ## Roadmap
