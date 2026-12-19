@@ -405,29 +405,21 @@ def login(store: Store, *, new_account: bool = False, port: int = DEFAULT_PORT,
 
 
 def logout(store: Store) -> bool:
-    """Revoke the refresh token, then clear the tokens. Keeps the issued client ID and the host ID.
-    Returns whether revocation was confirmed."""
-    data = store.load()
-    acct = data["accounts"].get(data["active"]) if data["active"] else None
-    if not acct or not acct.get("refresh_token"):
+    """Sign out locally before contacting the issuer. Never overwrite a later sign-in."""
+    with store._locked():
+        data = store.load()
+        acct = data["accounts"].get(data["active"]) if data["active"] else None
+        if not acct or not acct.get("refresh_token"):
+            return True
+        fields = {"token": acct["refresh_token"], "token_type_hint": "refresh_token", "client_id": acct["client_id"]}
+        _clear_tokens(acct)
+        store.save(data)
+    try:
+        endpoint = get_json(f"{auth_base()}/.well-known/openid-configuration", timeout=3)["revocation_endpoint"]
+        post_form(endpoint, fields, timeout=3)
         return True
-    revoked = False
-    for attempt in range(3):
-        try:
-            endpoint = get_json(f"{auth_base()}/.well-known/openid-configuration")["revocation_endpoint"]
-            post_form(endpoint, {"token": acct["refresh_token"], "token_type_hint": "refresh_token",
-                                 "client_id": acct["client_id"]})
-            revoked = True
-            break
-        except urllib.error.HTTPError as exc:
-            if exc.code < 500:
-                break
-        except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError, KeyError):
-            pass
-        time.sleep(1.0 * (attempt + 1))
-    _clear_tokens(acct)
-    store.save(data)
-    return revoked
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def list_models(token: str, api_base: str = RESOURCE, timeout: float = 5) -> list[dict[str, Any]]:

@@ -2763,7 +2763,7 @@ class Interactive:
 
         try:
             done, got = self.wait("Waiting for the sign-in in your browser",
-                                  lambda: auth.login(store, notify=notify,
+                                  lambda: auth.login(store, new_account=True, notify=notify,
                                                      open_browser=(lambda url: None) if hint else None))
         except auth.AuthError as exc:
             self.say(f"Sign-in failed: {exc}", "err")

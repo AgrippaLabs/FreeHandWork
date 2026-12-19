@@ -4418,10 +4418,22 @@ const COMMANDS = [
      : toast("there is no session yet"))],
   ["/mcp", "MCP servers", () => openSettings("mcp")],
   ["/skills", "the skills a session here is told about", () => openSettings("skills")],
-  ["/login", "sign in, or add an API key", () => openSettings("account")],
+  ["/login", "sign in, or add an API key", () => openSettings("account", "pick")],
+  ["/logout", "sign out of ChatGPT", () => logoutChatGPT().catch((err) => notice(err.message))],
   ["/settings", "theme, notifications and the rest", () => openSettings("defaults")],
   ["/help", "keys and commands", () => help()],
 ];
+
+async function logoutChatGPT() {
+  const settings = await api("/api/settings");
+  const account = settings.credentials.find((row) => row.id === "chatgpt");
+  if (!account?.present) return notice("Not signed in to ChatGPT.");
+  if (!await confirmDialog("Sign out of ChatGPT?", "This affects all local sessions. Chats will be kept.",
+    "Sign out")) return;
+  await api("/api/logout", { service: "chatgpt" });
+  await loadOverview();
+  notice("Signed out of ChatGPT. Use /login to sign in again.");
+}
 
 // "ran", "unknown" (said so, the text stays in the input), or "message": a command that is a message (the server
 // puts in its text), or a path such as /usr/local/bin, sent as it is.
