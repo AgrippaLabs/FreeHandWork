@@ -16,7 +16,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterator
 
-from freehand import modelmetadata
+from freehand import modelmetadata, safepath
 from freehand.runtime import auth, filelock, imagefiles, osutil, providers, shell as command_shell
 from freehand.runtime.agent import DEFAULT_CONFIG, base_model
 
@@ -740,15 +740,15 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
     return new
 
 
-def trash(d: Path) -> Path:
-    """Take a session out of every list by moving it to trash/ under Freehand's home (as the web's delete does):
-    not deleted, so a mistake can be undone by moving it back. Refused while a turn runs in it elsewhere."""
-    # Taken even when no turn has made the lock file yet (a branch that never ran), and held until the folder has
-    # moved: a turn starting meanwhile in another Freehand is refused instead of writing into it.
-    (d / ".state").mkdir(exist_ok=True)
-    lock_path = filelock.session_lock_path(d, auth.home())
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock_path, "a+") as f:
+@contextlib.contextmanager
+def locked(d: Path) -> Iterator[None]:
+    """Keep a session idle until its directory has moved or been removed."""
+    home = auth.home()
+    safepath.check_within(sessions_dir(), d / ".state" / "session.lock")
+    lock_path = safepath.check_within(home, filelock.session_lock_path(d, home))
+    lock_path.parent.mkdir(exist_ok=True)
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    with os.fdopen(os.open(lock_path, flags, 0o600), "r+") as f:
         try:
             lock = filelock.lock_file(f, blocking=False)
             lock.__enter__()
@@ -756,9 +756,16 @@ def trash(d: Path) -> Path:
             raise RuntimeError("the model is working in that session in another Freehand; stop it there "
                                "first") from None
         try:
-            return _move_to_trash(d)
+            yield
         finally:
             lock.__exit__(None, None, None)
+
+
+def trash(d: Path) -> Path:
+    """Take a session out of every list by moving it to trash/ under Freehand's home (as the web's delete does):
+    not deleted, so a mistake can be undone by moving it back. Refused while a turn runs in it elsewhere."""
+    with locked(d):
+        return _move_to_trash(d)
 
 
 def _move_to_trash(d: Path) -> Path:

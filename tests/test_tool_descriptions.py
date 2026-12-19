@@ -1,16 +1,21 @@
-"""Descriptions are always required on the existing call, independently of optional progress updates."""
+"""Only interactive turns ask for bash descriptions, independently of optional progress updates."""
 from __future__ import annotations
 
+import io
+import os
+
 import pytest
+from rich.console import Console
 
 from fake_providers import FakeAnthropic, FakeChat, text, tool_use
 from fakes import FakeResponses, call, say
-from test_progress_updates import agent
+from test_progress_updates import agent, fake
+from freehand import ui
 from freehand.control import doing
 from freehand.runtime.agent import tool_specs
 
 
-def test_tool_protocol_always_requires_description_and_returns_fresh_specs():
+def test_interactive_protocol_requires_description_and_returns_fresh_specs():
     specs = tool_specs("someone")
     params = specs[0]["parameters"]
     assert set(params["properties"]) == {"command", "timeout_s", "description"}
@@ -27,7 +32,7 @@ def test_tool_protocol_always_requires_description_and_returns_fresh_specs():
 @pytest.mark.parametrize("provider", ["openai-responses", "openai-chat", "anthropic"])
 @pytest.mark.parametrize("enabled", [False, True])
 def test_descriptions_survive_all_providers_and_progress_toggle_without_extra_requests(tmp_path, provider, enabled):
-    args = {"command": "printf actual-output", "description": "检查回归测试"}
+    args = {"command": "echo actual-output", "description": "检查回归测试"}
     script = {"openai-responses": [[call("bash", 1, **args)], [say("Done")]],
               "openai-chat": [{"tool_calls": [("bash", args)]}, {"content": "Done"}],
               "anthropic": [[tool_use("bash", 1, **args)], [text("Done")]]}[provider]
@@ -51,6 +56,38 @@ def test_descriptions_survive_all_providers_and_progress_toggle_without_extra_re
             assert schema["properties"]["description"]["type"] == "string"
         assert next(d for k, d in seen if k == "tool_start")["args"] == args
         assert "actual-output" in next(d for k, d in seen if k == "tool_end")["result"]
+    finally:
+        srv.close()
+
+
+@pytest.mark.parametrize("provider", ["openai-responses", "openai-chat", "anthropic"])
+def test_headless_runs_omit_description_even_with_progress_updates(tmp_path, provider):
+    srv = fake(provider, [None, "Done."])
+    try:
+        a = agent(tmp_path, srv, provider, progress_updates=True)
+        assert a.run() == 0
+        assert len(srv.requests) == 2
+        for request in srv.requests:
+            tool = request["tools"][0]
+            tool = tool.get("function", tool)
+            schema = tool.get("parameters", tool.get("input_schema"))
+            assert set(schema["properties"]) == {"command", "timeout_s"}
+            assert schema["required"] == ["command"]
+            assert ("PowerShell" if os.name == "nt" else "bash -lc") in tool["description"]
+    finally:
+        srv.close()
+
+
+def test_resuming_uses_the_current_interface_not_the_original_session(tmp_path):
+    srv = FakeResponses([[say("First")], [say("Second")], [say("Third")]])
+    try:
+        a = agent(tmp_path, srv, progress_updates=False)
+        assert a.submit("interactive") == ("replied", "First")
+        assert ui.run_headless(a.h, console=Console(file=io.StringIO()), message="script") == (0, "Second")
+        assert a.submit("interactive again") == ("replied", "Third")
+        params = [r["tools"][0]["parameters"] for r in srv.requests]
+        assert ["description" in p["properties"] for p in params] == [True, False, True]
+        assert params[1]["required"] == ["command"]
     finally:
         srv.close()
 
