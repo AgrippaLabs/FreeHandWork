@@ -6,10 +6,7 @@ from typing import Any
 
 from freehand.runtime.agent import write_json
 from .budget import PROFILES
-
-TERMINAL = {'complete', 'cancelled'}
-STATUSES = TERMINAL | {'paused', 'active', 'reported', 'blocked', 'usage_limited', 'budget_limited',
-                       'context_limited', 'failed', 'interrupted'}
+from .lifecycle import STATUSES, transition
 
 
 def load(directory: Path) -> dict[str, Any] | None:
@@ -43,7 +40,7 @@ def validate(data):
             or any(k not in data or (data[k] is not None and
                    (type(data[k]) is not int or not 1 <= data[k] <= (200 if k == 'step_limit' else 10**9)))
                    for k in ('step_limit', 'token_limit', 'total_steps', 'total_seconds', 'total_tokens'))
-            or (data.get('migrated') and not data['step_limit'])
+            or ((data.get('migrated') or data['mode'] == 'manual') and not data['step_limit'])
             or (not data.get('migrated') and not all(data[k] for k in
                                                      ('total_steps', 'total_seconds', 'total_tokens')))):
         raise ValueError('Invalid task limits. Check /go recover or /go clear.')
@@ -94,6 +91,6 @@ def recover(path):
         raise ValueError('No task backup.')
     data = validate(json.loads(backup.read_text('utf8')))
     if data['status'] == 'active':
-        data.update(status='interrupted', reason='Verify last action before /go resume')
+        transition(data, 'interrupted', 'Verify last action before /go resume')
     save(path, data)
     return data

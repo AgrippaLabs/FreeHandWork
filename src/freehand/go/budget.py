@@ -80,6 +80,11 @@ def new_task(arg, previous=None, *, defaults=None):
         options.setdefault('--profile', defaults.get('profile', 'balanced'))
         options.setdefault('--budget', defaults.get('budget_mode', 'auto'))
     configure(d, options)
+    if previous:
+        from .lifecycle import transition
+        transition(d, 'paused')
+        for key in ('progress', 'next_action', 'requested_source'):
+            d.pop(key, None)
     d.update(objective=arg.strip(), status='paused', reason=None)
     return d
 

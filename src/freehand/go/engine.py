@@ -9,7 +9,8 @@ import uuid
 from freehand.runtime.agent import SessionBusy, write_json
 from .budget import HELP, change_budget, exhausted, grant, new_task, reserve
 from .protocol import SPEC, parse
-from .storage import TERMINAL, archive, history, load, save
+from .lifecycle import TERMINAL, actions, transition
+from .storage import archive, history, load, save
 
 INSTRUCTIONS = """
 This request is a /go task. Work toward the full objective in the user's message. Verify the result before claiming
@@ -34,14 +35,15 @@ def describe(data: dict[str, Any] | None, *, running: bool = False) -> str:
         status = 'model reported completion · /go confirm or /go resume'
     if data.get('pending'):
         choice = '/go accept-next or ' if data['status'] == 'reported' else ''
-        status += f" · next: {data['pending']} · {choice}/go replace or /go discard-next"
+        action = 'start-next' if data['status'] in TERMINAL else 'replace'
+        status += f" · next: {data['pending']} · {choice}/go {action} or /go discard-next"
     reason = data.get('reason') or ''
     if data.get('progress'):
         reason += ' · ' + data['progress']
     if data.get('next_action'):
         reason += ' · next action: ' + data['next_action']
     if data.get('usage_unknown'):
-        reason += ' · incomplete token usage'
+        reason += ' · usage unavailable; verify charges before /go cancel and starting a new task'
     if data.get('cost_known') and not data.get('usage_unknown'):
         reason += f" · estimated ${data.get('cost_usd', 0):.4f}"
     if data.get('max_usd'):
@@ -78,7 +80,7 @@ def command(owner: Any, arg: str, start: Any) -> str:
                 with owner.agent._session_lock():
                     current = load(owner.dir)
                     if current and current['status'] == 'active':
-                        current.update(status='interrupted', reason='paused · verify last action before /go resume')
+                        transition(current, 'interrupted', 'paused · verify last action before /go resume')
                         save(owner.dir / '.state' / 'go.json', current)
                     return describe(current)
             except SessionBusy:
@@ -126,19 +128,19 @@ def command(owner: Any, arg: str, start: Any) -> str:
             if arg == 'accept-source':
                 if not data or not data.get('requested_source') or data['status'] != 'blocked':
                     raise ValueError('No source change to accept.')
-                data.update(source=data.pop('requested_source'), reason=None, status='paused')
+                data['source'] = data.pop('requested_source')
+                transition(data, 'paused')
                 save(path, data)
                 return describe(data) + ' · /go resume'
             if arg in ('confirm', 'cancel', 'pause', 'discard-next'):
-                if not data or data['status'] in TERMINAL:
+                if not data or (data['status'] in TERMINAL and arg != 'discard-next'):
                     raise ValueError('No unfinished task.')
                 if arg == 'confirm' and data['status'] != 'reported':
                     raise ValueError('Only a task reported finished can be confirmed.')
                 if arg == 'discard-next':
                     data.pop('pending', None)
                 elif arg != 'pause' or data['status'] == 'active':
-                    data.update(status={'confirm': 'complete', 'cancel': 'cancelled', 'pause': 'paused'}[arg],
-                                reason=None)
+                    transition(data, {'confirm': 'complete', 'cancel': 'cancelled', 'pause': 'paused'}[arg])
                     if data['status'] in TERMINAL:
                         archive(path, data)
                 save(path, data)
@@ -153,15 +155,20 @@ def command(owner: Any, arg: str, start: Any) -> str:
                         data = new_task(arg[4:].strip(), data)
                     save(path, data)
                     return describe(data) + ' · /go resume'
+                if data.get('usage_unknown') and (data['total_tokens'] or data['token_limit'] or data.get('max_usd')):
+                    raise ValueError('Unknown prior usage. Review charges before cancelling or replacing the task.')
                 if exhausted(data):
                     raise ValueError(f'{exhausted(data)} exhausted. Change /go budget explicitly.')
-            elif arg in ('accept-next', 'replace'):
+            elif arg in ('accept-next', 'replace', 'start-next'):
                 if not data or not data.get('pending'):
                     raise ValueError('No pending objective.')
+                if (arg == 'start-next') != (data['status'] in TERMINAL):
+                    raise ValueError('Check /go status before starting the pending task.')
                 if arg == 'accept-next' and data['status'] != 'reported':
                     raise ValueError('Only reported tasks can be accepted.')
                 data = create(data['pending'])
-                data['previous_outcome'] = 'complete' if arg == 'accept-next' else 'cancelled'
+                if arg != 'start-next':
+                    data['previous_outcome'] = 'complete' if arg == 'accept-next' else 'cancelled'
             else:
                 candidate = create(arg)
                 if data and data['status'] not in TERMINAL:
@@ -223,17 +230,19 @@ class Run:
         # A second window can edit the task between the command and the worker taking the session lock.
         if load(agent.h) != self.expected:
             raise SessionBusy("Task changed in another window. Check /go status.")
-        if self.expected and self.expected['id'] != self.data['id']:
+        if self.expected and self.expected['id'] != self.data['id'] and self.expected['status'] not in TERMINAL:
             old = self.expected.copy()
-            if old['status'] not in TERMINAL:
-                old['status'] = self.data.pop('previous_outcome')
+            transition(old, self.data.pop('previous_outcome'))
             archive(self.path, old)
         self.started = time.monotonic()
         self.tokens = self.usage(agent)
         self.baseline = agent.meta.copy()
         self.tools = agent.meta.get('tool_calls', 0)
         self.data.pop('requested_source', None)
-        self.data.update(status='active', reason=None, runs=self.data['runs'] + 1, run_id=uuid.uuid4().hex)
+        if self.data['status'] == 'active':
+            transition(self.data, 'interrupted')
+        transition(self.data, 'active')
+        self.data.update(runs=self.data['runs'] + 1, run_id=uuid.uuid4().hex)
         self.until = self.data['steps']
         save(self.path, self.data)
 
@@ -337,7 +346,7 @@ class Run:
         self.account(agent)
         if self.status == 'paused' and not self.data.get('reason'):
             self.data['reason'] = 'interrupted · verify last action'
-        self.data["status"] = self.status
+        transition(self.data, self.status, self.data.get('reason'))
         self.persist()
 
 
@@ -353,20 +362,8 @@ def card(owner):
         data = owner.go_run.data.copy() if owner.go_run else load(owner.dir)
     except (ValueError, OSError):
         return {'title': 'Invalid task state', 'detail': 'Check /go recover or /go clear.', 'actions': []}
-    if not data or data['status'] in TERMINAL:
+    if not data or (data['status'] in TERMINAL and not data.get('pending')):
         return None
-    active = bool(owner.go_run or (owner.elsewhere and data['status'] == 'active'))
-    actions = ['pause'] if active else []
-    if not active and not owner.busy:
-        if data.get('requested_source') and data['status'] == 'blocked':
-            actions.append('accept-source')
-        if data['status'] == 'reported':
-            actions.append('confirm')
-        if data.get('pending'):
-            if data['status'] == 'reported':
-                actions.append('accept-next')
-            actions.extend(['replace', 'discard-next'])
-        if not exhausted(data):
-            actions.append('resume')
-        actions.extend(['edit', 'budget', 'history', 'cancel'])
-    return dict(title=compact(data), detail=describe(data, running=active), actions=actions)
+    active = bool(owner.go_run or (getattr(owner, 'elsewhere', False) and data['status'] == 'active'))
+    return dict(title=compact(data), detail=describe(data, running=active),
+                actions=actions(data, active, owner.busy, exhausted(data)))

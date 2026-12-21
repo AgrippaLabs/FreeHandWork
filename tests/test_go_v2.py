@@ -177,3 +177,47 @@ def test_unknown_usage_and_price_stop_before_next_request(app):
     assert not run.step(app.agent) and run.data['reason'] == 'cost_unknown'
     run.checkpoint(app.agent, {})
     assert not run.step(app.agent) and run.data['reason'] == 'usage_unknown'
+
+
+@pytest.mark.parametrize('before,after', [('active', 'complete'), ('blocked', 'complete'),
+                                          ('complete', 'active'), ('cancelled', 'reported')])
+def test_invalid_transition(before, after):
+    from freehand.go.lifecycle import transition
+    data = dict(status=before)
+    with pytest.raises(ValueError):
+        transition(data, after)
+    assert data == dict(status=before)
+
+
+def test_terminal_task_menu_stages_edit(app):
+    from freehand.ui import Interactive
+    run = start(app, 'work')
+    run.finish(app.agent)
+    app.say = lambda *args: None
+    app.select = lambda title, rows, **kw: rows.index(('/go edit', ''))
+    Interactive.command(app, '/go')
+    assert app.prefill == '/go edit '
+    assert go.load(app.dir)['status'] == 'paused'
+
+
+def test_pending_survives_separate_confirmation(app):
+    run = start(app, 'first')
+    run.reply('[go:complete]')
+    run.finish(app.agent)
+    with pytest.raises(go.Conflict):
+        start(app, 'second')
+    go.command(app, 'confirm', None)
+    assert app.go_run is None
+    assert go.card(app)['actions'] == ['start-next', 'discard-next']
+    assert start(app, 'start-next').data['objective'] == 'second'
+
+
+def test_migration_does_not_expand_run_budget(app):
+    path = app.dir / '.state' / 'go.json'
+    go.write_json(path, dict(id='before', objective='check', status='paused', steps=4, seconds=4,
+                             tokens=10, step_limit=1, token_limit=40))
+    run = start(app, 'resume')
+    assert run.step(app.agent) and not run.step(app.agent)
+    run.finish(app.agent)
+    assert go.load(app.dir)['steps'] == 5
+    assert (path.parent / 'go' / 'recovery' / 'legacy.json').exists()

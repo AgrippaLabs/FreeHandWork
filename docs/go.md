@@ -65,7 +65,7 @@ Optional user settings in the existing FreeHand settings file (not a project fil
 
 ## Lifecycle
 
-- `/go` or `/go status` displays the task. Expand the Web card for actions. The terminal shows an active status line.
+- `/go` opens the terminal action menu. `/go status` displays details. Expand the Web card for actions.
 - `/go pause` interrupts the task in its client. A request from a separate process is checked at a step boundary.
   Existing effects are not undone. Use `/go resume` to continue, never to silently increase lifetime limits.
 - `/go edit <objective>` changes the objective while idle. Review the new goal before resuming.
@@ -73,7 +73,8 @@ Optional user settings in the existing FreeHand settings file (not a project fil
 - `/go cancel` archives an idle task as cancelled. `/go clear` removes current state and backups, not chat or history.
 - If you submit another objective while an unfinished task is idle, it is staged. `/go accept-next` accepts a
   reported result and starts the staged task. `/go replace` cancels the previous task and starts the new one.
-  `/go discard-next` drops the staged objective. Both start actions may incur charges.
+  After a separate confirmation or cancellation, use `/go start-next` to start the saved objective.
+  `/go discard-next` drops it. Starting a task may incur charges.
 - `/go history` lists archived tasks, newest first. Use `/go history show N`, `/go history delete N` or
   `/go history copy N`. Copying explicitly starts a fresh task or stages it; it does not restore old counters.
 - `/go recover` restores a valid local backup if the primary state is corrupt or missing. Check external effects

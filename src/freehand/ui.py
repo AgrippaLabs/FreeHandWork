@@ -2744,7 +2744,21 @@ class Interactive:
                 self.start_turn(objective)
 
             try:
-                message = go.command(self, text[3:].strip(), start_task)
+                action = text[3:].strip()
+                if not action and (panel := go.card(self)):
+                    self.say(panel['detail'])
+                    choices = panel['actions']
+                    if not choices:
+                        return None
+                    rows = [('Back', '')] + [('/go ' + a, '') for a in choices]
+                    pick = self.select(panel['title'], rows, filterable=False)
+                    if not pick:
+                        return None
+                    action = choices[pick - 1]
+                    if action in ('edit', 'budget', 'cancel', 'replace', 'accept-next', 'accept-source'):
+                        self.prefill = '/go ' + action + (' ' if action in ('edit', 'budget') else '')
+                        return None
+                message = go.command(self, action, start_task)
                 if message:
                     self.say(message)
             except ValueError as exc:
