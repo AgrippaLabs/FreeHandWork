@@ -78,7 +78,7 @@ RUNTIME_DIR = Path(__file__).resolve().parent
 RETRY_DELAY_S = 0.2
 CONNECTION_RETRY_DELAY_S = 5.0
 NETWORK_ERRORS = (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException, OSError)
-# Error codes that retrying cannot fix (Sign in with ChatGPT errors-and-recovery, plus API quota exhaustion).
+# Error codes retrying cannot fix (Sign in with ChatGPT, API quota/auth, and rejected requests).
 NON_RETRYABLE_CODES = {
     "subscription_sharing_usage_limit_exceeded", "subscription_sharing_user_not_eligible",
     "subscription_sharing_unsupported_capability", "subscription_sharing_route_not_supported",
@@ -86,7 +86,7 @@ NON_RETRYABLE_CODES = {
     "chatpass_v2_invalid_authorization_context", "insufficient_quota",
     "quota_exceeded", "usage_limit_reached", "billing_hard_limit_reached", "invalid_api_key",
     "authentication_error", "permission_error", "invalid_request_error", "context_length_exceeded",
-    "model_not_found", "content_policy_violation",
+    "model_not_found", "content_policy_violation", "invalid_prompt",
 }
 USAGE_LIMIT_CODE = "subscription_sharing_usage_limit_exceeded"
 
@@ -1814,11 +1814,13 @@ class Agent:
             self.save_transcript()
 
     def submit(self, text: str, images: list[dict[str, Any]] | None = None, clear_cancel: bool = True,
-               on_cancel: Callable[[], None] | None = None, *, interactive: bool = True) -> tuple[str, str]:
+               on_cancel: Callable[[], None] | None = None, *, interactive: bool = True,
+               task: Any = None) -> tuple[str, str]:
         """Add the person's message (and any images) and run one turn. Returns (status, summary or reply
         text). A turn the person stops is tidied here (*on_cancel*, by default interrupted()) before Cancelled or
         KeyboardInterrupt goes on to the caller."""
         with self._session_lock():
+            saved_prompt = None
             try:
                 self.sync()                 # first, so that a stop before the turn began tidies the session as it is
                 if clear_cancel:
@@ -1826,11 +1828,19 @@ class Agent:
                 self._check_cancel()
                 self.load_transcript_if_edited(when="between turns")    # e.g. edited by the person with /context
                 self.flush_notes()
+                if task is not None:
+                    task.begin(self)
+                    saved_prompt = self.prompt
+                    self.prompt += task.instructions
                 self.items.append(self.provider.user([{"type": "input_text", "text": text}, *(images or [])]))
                 self.journal("user", text=text, images=len(images or []))
                 self.meta["status"] = "running"
                 self.save_transcript()
-                status, summary = self.run_turn(interactive=interactive)
+                status, summary = self.run_turn(interactive=interactive, task=task)
+                if task is not None and status == "stopped_usage_limit":
+                    task.status = "usage_limited"
+                elif task is not None and status in ("stopped_max_cost", "stopped_max_turns"):
+                    task.status = "budget_limited"
                 if status == "done":  # A headless follow-up still replies within a resumable session.
                     status = "replied"
             except (Cancelled, KeyboardInterrupt):
@@ -1838,6 +1848,10 @@ class Agent:
                 # from here after that would put this process's older transcript over that turn's.
                 (on_cancel or self.interrupted)()
                 raise
+            finally:
+                if saved_prompt is not None:
+                    self.prompt = saved_prompt
+                    task.finish(self)
             self.meta["status"] = "idle" if status in ("replied", "done") else status
             self.meta["finish_summary"] = None if status in ("replied", "done") else summary
             if status == "error":
@@ -1857,7 +1871,7 @@ class Agent:
         self.save_transcript()
         self.save_meta()
 
-    def run_turn(self, interactive: bool = False) -> tuple[str, str]:
+    def run_turn(self, interactive: bool = False, *, task: Any = None) -> tuple[str, str]:
         """Call the model and run its tools until the turn ends; returns (status, summary). A turn ends when the model
         replies without a tool call (summary = the reply; status "done" headless, "replied" interactive) or a stop
         condition is reached."""
@@ -1875,6 +1889,8 @@ class Agent:
             if reason := self._budget_stop():
                 return "stopped_max_cost", reason
             self._check_cancel()
+            if task is not None and not task.step(self):
+                return "stopped_task_budget", "Task budget reached. Check /go status or use /go resume."
             self.load_transcript_if_edited()
             # Older histories and offline edits may still refer to local files. Freeze them before the first send.
             frozen = _images.capture(self)
@@ -2057,6 +2073,9 @@ class Agent:
             self.log(self.status_line()[10:] + f" | {len(calls)} tool calls | {len(self.items)} items")
             # A reply cut off by the output limit is not the model's decision to stop: it gets another call.
             if not calls and resp.get("status") != "incomplete":
+                if task is not None and task.reply(reply):
+                    self.append_note("Continue the current /go task. Check the remaining work before finishing.")
+                    continue
                 return ("replied" if interactive else "done"), reply
 
 
