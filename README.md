@@ -9,6 +9,21 @@
 
 [0.1.6 · Windows Community Preview](docs/releases/0.1.6-fhw.1.md)
 
+### `/go` · Persistent tasks
+
+Available in [PR #8](https://github.com/AgrippaLabs/FreeHandWork/pull/8), not in the 0.1.6 preview ZIP.
+In the terminal or web chat, try:
+
+```text
+/go --steps 12 Fix the failing tests, rerun them and report what changed.
+```
+
+Check `/go status`, interrupt with `/go pause` and continue with `/go resume`, even after reopening the chat.
+Review the result before `/go confirm`. Use `/go edit <objective>` to revise it or `/go clear` to remove the task.
+Each resume grants another run (20 steps by default) and can incur charges. [Limits and examples](docs/go.md)
+
+---
+
 **A coding agent in your Windows terminal.** Explore a codebase, edit files and run tests in native PowerShell.
 No WSL, no Git Bash, no shell translation.
 

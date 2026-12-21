@@ -9,6 +9,8 @@
 
 [0.1.6 · Windows Community Preview](docs/releases/0.1.6-fhw.1.md)
 
+[`/go` · Task mode](docs/go.md)
+
 [更新和回滚 · Windows CLI](docs/updates.md)
 
 **独立社区分支，在 Windows 上直接使用 PowerShell，无需 WSL 或 Git Bash。**
