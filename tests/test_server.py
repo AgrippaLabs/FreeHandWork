@@ -878,22 +878,37 @@ def test_a_session_is_listed_from_its_first_message_and_projects_keep_the_order_
 
 
 def test_a_new_session_is_listed_at_once_even_while_its_first_snapshot_is_slow(tmp_path, client, monkeypatch):
-    import time as _time
     from freehand import snapshots
+
+    started, release = threading.Event(), threading.Event()
     real = snapshots.Snapshots.checkpoint
-    monkeypatch.setattr(snapshots.Snapshots, "checkpoint", lambda self, label: (_time.sleep(1.5), real(self, label))[1])
-    srv = FakeResponses([[say("ok")]])
+
+    def slow_checkpoint(self, label):
+        started.set()
+        release.wait(20)
+        return real(self, label)
+
+    def reply(_body):
+        # Text-only replies can finish while the snapshot is still running. Inspect the active turn first.
+        release.wait(20)
+        return [say("ok")]
+
+    monkeypatch.setattr(snapshots.Snapshots, "checkpoint", slow_checkpoint)
+    srv = FakeResponses([reply])
     try:
         session.save_setting("api_base", srv.url)
         session.set_trust(tmp_path, True)
         sid = client.request("/api/sessions", {"cwd": str(tmp_path)})[1]["id"]
         client.request(f"/api/sessions/{sid}/message", {"text": "a big folder"})
+        assert started.wait(10)
         projects = client.request("/api/state")[1]["projects"]
         assert projects[0]["path"] == str(tmp_path.resolve()) and [s["id"] for s in projects[0]["sessions"]] == [sid]
         since = client.request(f"/api/sessions/{sid}")[1]["state"]["since"]
         assert since and abs(since - __import__("time").time()) < 10          # a page opened now times the whole turn
+        release.set()
         wait_until(lambda: not client.request(f"/api/sessions/{sid}")[1]["state"]["busy"], what="the turn")
     finally:
+        release.set()
         srv.close()
 
 

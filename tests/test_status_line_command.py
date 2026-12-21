@@ -92,8 +92,8 @@ def test_status_line_takes_the_first_line_and_clears_on_error_or_timeout(tmp_pat
         "    time.sleep(12.0)\n"
         "    print('too late')\n"
     )
-    timeout = 5 if os.name == "nt" else 0.2
-    session.save_setting("status_line", {"command": script_command(script), "timeout_s": timeout})
+    # Allow interpreter startup on loaded CI workers; the slow case still exceeds this deadline.
+    session.save_setting("status_line", {"command": script_command(script), "timeout_s": 5.0})
 
     payload = {"model": "gpt-6.1-sol", "last_context_tokens": 1234}
     updates: list[int] = []
