@@ -7,9 +7,9 @@
 
 **[Download stable ZIP](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
 
-[v0.1.6-fhw.2 · Windows Community Preview](docs/releases/0.1.6-fhw.2.md)
+[v0.1.6-fhw.3 · Windows Community Preview](docs/releases/0.1.6-fhw.3.md)
 
-### `/go 2.0` · Development branch
+### `/go 2.0` · Stable channel
 
 Start a task in the terminal or Web with `/go Check the build and fix failing tests` or simply type:
 
@@ -20,7 +20,7 @@ Start a task in the terminal or Web with `/go Check the build and fix failing te
 New tasks use **AUTO / Balanced** (120 steps, 750,000 reported tokens, 2 hours of active work).
 Use `/go budget` or “Покажи бюджет задачи”, `/go pause`, `/go resume` and `/go confirm` after reviewing the result.
 Resuming may incur charges. [Profiles, direct requests and recovery](docs/go.md).
-The published `v0.1.6-fhw.2` preview contains the earlier `/go`, not `/go 2.0`.
+The stable channel and `v0.1.6-fhw.3` include `/go 2.0`.
 
 ---
 

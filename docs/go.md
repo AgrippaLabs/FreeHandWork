@@ -1,7 +1,7 @@
-# /go 2.0 — persistent tasks (development branch)
+# /go 2.0 — persistent tasks (stable channel)
 
 Start a goal in the terminal, Web or Desktop. A goal can include acceptance criteria on additional lines.
-The current `v0.1.6-fhw.2` preview has the earlier `/go` implementation, not these new defaults.
+These defaults apply to new tasks on `fhw-stable` and in `v0.1.6-fhw.3`.
 
 ```text
 /go Run the failing tests, fix the regression and verify the result.
