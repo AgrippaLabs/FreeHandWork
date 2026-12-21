@@ -11,7 +11,8 @@
 
 ### `/go` · Persistent tasks
 
-Available in [PR #8](https://github.com/AgrippaLabs/FreeHandWork/pull/8), not in the 0.1.6 preview ZIP.
+The **stable ZIP** and managed installs on `fhw-stable` include `/go` in the terminal and web chat.
+The older `v0.1.6-fhw.1` preview ZIP does not include `/go`.
 In the terminal or web chat, try:
 
 ```text
