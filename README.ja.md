@@ -9,6 +9,8 @@
 
 [0.1.6 · Windows Community Preview](docs/releases/0.1.6-fhw.1.md)
 
+[`/go` · Task mode](docs/go.md)
+
 [更新とロールバック · Windows CLI](docs/updates.md)
 
 **Windows で PowerShell を使える独立したコミュニティ版です。WSL も Git Bash も不要です。**

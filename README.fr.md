@@ -9,6 +9,8 @@
 
 [0.1.6 · Windows Community Preview](docs/releases/0.1.6-fhw.1.md)
 
+[`/go` · Task mode](docs/go.md)
+
 [Mises à jour et retour arrière · Windows CLI](docs/updates.md)
 
 **Une version communautaire pour Windows avec PowerShell natif, sans WSL ni Git Bash.**

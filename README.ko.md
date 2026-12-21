@@ -9,6 +9,8 @@
 
 [0.1.6 · Windows Community Preview](docs/releases/0.1.6-fhw.1.md)
 
+[`/go` · Task mode](docs/go.md)
+
 [업데이트 및 롤백 · Windows CLI](docs/updates.md)
 
 **WSL이나 Git Bash 없이 Windows에서 PowerShell을 사용하는 독립 커뮤니티 포크입니다.**

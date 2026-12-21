@@ -60,7 +60,7 @@ COMMAND_GROUPS = [
         "/export": "save this session as a web page (or Markdown: /export notes.md)",
     }),
     ("Session", {
-        "/go": "Задача · start or manage a persistent task (/go for help)",
+        "/go": "start or manage a persistent task (Задача)",
         "/new": "start a new session in this directory",
         "/resume": "switch to an earlier session (ctrl+a: every folder's; ctrl+r renames, ctrl+d deletes)",
         "/rename": "give this session a title",
