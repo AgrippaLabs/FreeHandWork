@@ -47,7 +47,7 @@ USER_SETTINGS = ("model", "reasoning_effort", "api_base", "auth", "api_key_env",
 RETRY_BUDGET_S = None
 PROVIDER_SETTINGS = ("model", "api_base", "auth", "api_key_env", "request_extra", "context_window",
                      "max_output_tokens", "image_max_bytes", "model_options", "service_tier")
-PROJECT_FILES = ("AGENTS.md", "CLAUDE.md")     # per directory, the first that exists
+INSTRUCTION_FALLBACKS = ["CLAUDE.md"]          # setting `instruction_fallbacks`: read when a directory has no AGENTS.md
 # Context windows reported by GET /v1/models on the ChatGPT plan, 2026-10-11; the cache in models.json is preferred.
 # Built-in service presets for `freehand login <service>` (label, provider, api_key_env, api_base, default_model).
 SERVICES: dict[str, dict[str, Any]] = {
@@ -741,24 +741,41 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
 
 
 @contextlib.contextmanager
-def locked(d: Path) -> Iterator[None]:
-    """Keep a session idle until its directory has moved or been removed."""
+def _file_lock(d: Path, name: str, *, shared: bool = False) -> Iterator[None]:
     home = auth.home()
-    safepath.check_within(sessions_dir(), d / ".state" / "session.lock")
-    lock_path = safepath.check_within(home, filelock.session_lock_path(d, home))
+    lock_path = safepath.check_within(sessions_dir(), d / ".state" / name)
+    if os.name == "nt":
+        external = filelock.session_lock_path(d, home)
+        if name != "session.lock":
+            external = external.with_suffix("." + name)
+        lock_path = safepath.check_within(home, external)
     lock_path.parent.mkdir(exist_ok=True)
     flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
     with os.fdopen(os.open(lock_path, flags, 0o600), "r+") as f:
         try:
-            lock = filelock.lock_file(f, blocking=False)
+            lock = filelock.lock_file(f, blocking=False, shared=shared)
             lock.__enter__()
-        except (BlockingIOError, OSError):
+        except BlockingIOError:
+            if name == "checkpoint.lock":
+                raise RuntimeError("A file checkpoint or deletion is in progress. Try again shortly.") from None
             raise RuntimeError("the model is working in that session in another Freehand; stop it there "
                                "first") from None
         try:
             yield
         finally:
             lock.__exit__(None, None, None)
+
+
+def checkpointing(d: Path) -> contextlib.AbstractContextManager[None]:
+    # Several text turns can finish before their checkpoints. Don't block the next model call.
+    return _file_lock(d, "checkpoint.lock", shared=True)
+
+
+@contextlib.contextmanager
+def locked(d: Path) -> Iterator[None]:
+    """Keep the session idle, including checkpoint callbacks still writing after a text reply."""
+    with _file_lock(d, "session.lock"), _file_lock(d, "checkpoint.lock"):
+        yield
 
 
 def trash(d: Path) -> Path:
@@ -983,8 +1000,16 @@ def project_files(cwd: Path, root: Path | None | object = _ROOT_UNSET) -> list[P
     root = root or cwd
     dirs = [cwd] + [p for p in cwd.parents if root == p or root in p.parents]
     found = []
+    fallbacks = read_settings().get("instruction_fallbacks", INSTRUCTION_FALLBACKS)
+    if not isinstance(fallbacks, list):
+        fallbacks = INSTRUCTION_FALLBACKS
+    names = ["AGENTS.md"]
+    for n in fallbacks:
+        # plain, visible file names only: no separators, `.`/`..`, hidden names or absolute paths
+        if isinstance(n, str) and n and Path(n).name == n and not n.startswith(".") and "\\" not in n and n not in names:
+            names.append(n)
     for d in reversed(dirs):
-        for name in PROJECT_FILES:
+        for name in names:
             if (d / name).is_file():
                 found.append(d / name)
                 break

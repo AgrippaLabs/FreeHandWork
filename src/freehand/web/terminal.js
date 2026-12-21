@@ -317,6 +317,9 @@
   // Keys as a terminal sends them.
   function keyInput(event, screen) {
     if (event.metaKey || event.isComposing) return "";
+    // Let the browser dispatch paste, including when a non-Latin layout reports a different key.
+    if (event.ctrlKey && event.shiftKey && !event.altKey &&
+        (event.code === "KeyV" || event.key.toLowerCase() === "v")) return "";
     const app = screen && screen.appCursor;
     const arrows = { ArrowUp: "A", ArrowDown: "B", ArrowRight: "C", ArrowLeft: "D", Home: "H", End: "F" };
     const keys = { Enter: "\r", Backspace: "\x7f", Tab: event.shiftKey ? "\x1b[Z" : "\t", Escape: "\x1b",

@@ -73,6 +73,12 @@ def test_the_shell_s_questions_are_answered_and_keys_follow_its_cursor_mode():
     assert keys == ["\x1b[A", "\x1bOA", "\x03", "\x1bb"]
 
 
+def test_terminal_leaves_ctrl_shift_v_to_browser_paste():
+    keys = run("['v', 'V', 'м'].map(key => FreehandTerminal.keyInput("
+               "{key, code: 'KeyV', ctrlKey:true, shiftKey:key !== 'v'}, {}))", "terminal.js")
+    assert keys == ["\x16", "", ""]
+
+
 def model_label(name: str) -> str:
     source = (WEB / "app.js").read_text(encoding="utf-8")
     start = source.index("function modelLabel(")
