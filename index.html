@@ -26,10 +26,10 @@ small,footer{font-size:.9rem}p{max-width:74ch}details{border-top:1px solid #c4d0
 <p>Explore code, edit files and run tests on Windows without WSL or Git Bash. An independent fork of <a href="https://github.com/microsoft/FreeHand">Microsoft FreeHand</a>, not a Microsoft distribution.</p>
 <div class="buttons"><a class="primary" href="https://github.com/AgrippaLabs/FreeHandWork/releases/download/v0.1.6-fhw.2/FreeHandWork-0.1.6-fhw.2-source.zip">Download stable ZIP ↓</a><a href="https://github.com/AgrippaLabs/FreeHandWork/releases/tag/v0.1.6-fhw.2">Preview release notes</a><a href="#install">Install or update</a></div>
 <small>Windows 10 tested · Source only · No signed Desktop installer</small></div>
-<div class="console"><small>PowerShell  /  managed CLI</small><br><br><b>PS &gt;</b> freehand --version<br>FreeHandWork 0.1.6 (build c14e085f8235)<br><br><b>PS &gt;</b> freehand update --check<br>FHW stable: c14e085f8235 (up to date)<br><br><b>PS &gt; ▋</b></div></section>
+<div class="console"><small>PowerShell  /  managed CLI</small><br><br><b>PS &gt;</b> freehand --version<br>FreeHandWork 0.1.6 (build 2ff4f3062cf7)<br><br><b>PS &gt;</b> freehand update --check<br>FHW stable: 2ff4f3062cf7 (up to date)<br><br><b>PS &gt; ▋</b></div></section>
 <section class="grid"><div><h3>Native commands</h3>PowerShell 7 or Windows PowerShell 5.1. No translation to Bash.</div><div><h3>Windows terminal</h3>ConPTY connects the web terminal to Windows. Work with Unicode paths and filenames.</div><div><h3>Local rollback</h3>Managed installs keep the previous build so you can switch back offline.</div></section>
 <section id="install"><h2>Install or update on Windows</h2>
-<p><strong>Stable includes <a href="#go">/go tasks</a>. Current preview: v0.1.6-fhw.2</strong> · <a href="https://github.com/AgrippaLabs/FreeHandWork/releases/download/v0.1.6-fhw.2/FreeHandWork-0.1.6-fhw.2-source.zip">Download preview ZIP with /go</a></p>
+<p><strong>Stable includes <a href="#go">/go 2.0</a>. Current preview: v0.1.6-fhw.2</strong> · <a href="https://github.com/AgrippaLabs/FreeHandWork/releases/download/v0.1.6-fhw.2/FreeHandWork-0.1.6-fhw.2-source.zip">Download preview ZIP (earlier /go)</a></p>
 <p><a href="https://github.com/AgrippaLabs/FreeHandWork/releases/tag/v0.1.6-fhw.2">What changed in 0.1.6</a>: /go tasks, Windows paste and file locking fixes, and upstream updates.</p>
 <p><strong>Using a proxy or gateway?</strong> Set <code>api_key_env</code> explicitly for custom endpoints and use the final URL, not a redirect.</p>
 <h3>Already installed?</h3>
@@ -49,11 +49,15 @@ small,footer{font-size:.9rem}p{max-width:74ch}details{border-top:1px solid #c4d0
 <p>This leaves your PATH unchanged. The managed installer downloads the current <code>fhw-stable</code> build, which can advance beyond the preview ZIP. For a standalone copy, follow the <a href="https://github.com/AgrippaLabs/FreeHandWork/blob/v0.1.6-fhw.2/docs/windows.md">Windows guide</a>.</p>
 <p>Use trusted projects. Commands run with your permissions and source code may be sent to your model provider. <a href="https://github.com/AgrippaLabs/FreeHandWork/blob/v0.1.6-fhw.2/docs/security.md">Read the security guide</a>.</p>
 </section>
-<section id="go"><h2>/go · Persistent tasks</h2>
-<p><strong>Available on <a href="https://github.com/AgrippaLabs/FreeHandWork/tree/fhw-stable">fhw-stable</a>:</strong> Task mode is included in the terminal and web chat. It is also in the v0.1.6-fhw.2 preview ZIP.</p>
-<p>Give the agent an objective and a limit. For example, in a trusted project:</p>
-<pre><code>/go --steps 12 --tokens 80000 Fix the failing tests, rerun them and report the results.</code></pre>
-<p>Use <code>/go status</code> to see progress, <code>/go pause</code> to interrupt, and <code>/go resume</code> to continue, even after reopening the chat. Each resume grants another run and can incur charges.</p>
+<section id="go"><h2>/go 2.0 · Persistent tasks</h2>
+<p>Use the <a href="https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip">stable ZIP</a>
+or update a managed installation and restart. The fixed v0.1.6-fhw.2 preview ZIP contains the earlier /go.</p>
+<pre><code>/go Fix the failing tests, rerun them and report the results.</code></pre>
+<p>You can also type <code>Start go mode: check the build</code> or <code>Запусти режим go и проверь сборку</code>.</p>
+<p>New tasks default to AUTO / Balanced: 120 steps, 750,000 reported tokens and two hours of active work.
+Limits are checked between steps. One request may exceed the remaining allowance.</p>
+<p>Use <code>/go budget</code> to inspect usage, <code>/go pause</code> to interrupt and <code>/go resume</code>
+to continue. Resuming can incur charges and does not reset lifetime usage.</p>
 <p>Review the result before <code>/go confirm</code>. Confirmation records your decision locally without a model call. Use <code>/go edit &lt;objective&gt;</code> to revise the task or <code>/go clear</code> to remove it without deleting the conversation.</p>
 <details><summary>How do limits work?</summary><p>Each run defaults to 20 steps (maximum 200). The optional token limit is checked between steps, so a single request can exceed it. Provider quotas and session limits still apply. Stopping does not undo commands already executed.</p></details>
 <p><a href="https://github.com/AgrippaLabs/FreeHandWork/blob/fhw-stable/docs/go.md">Read the task guide</a></p></section>
