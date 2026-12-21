@@ -1,4 +1,4 @@
-﻿"""Task mode must be opt-in, bounded and local to one session."""
+"""Task mode must be opt-in, bounded and local to one session."""
 from types import SimpleNamespace
 
 import pytest
@@ -34,8 +34,11 @@ def test_only_explicit_task_continues(tmp_path, provider):
         prompt = a.prompt
         assert launch(owner(a), "check it") == ("replied", replies[1])
         state = go.load(a.h)
-        assert state["status"] == "complete" and state["steps"] == 2 and state["tokens"] > 0
+        assert state["status"] == "reported" and state["steps"] == 2 and state["tokens"] > 0
         assert a.prompt == prompt and len(srv.requests) == 2
+        go.command(owner(a), "confirm", None)
+        state = go.load(a.h)
+        assert state["status"] == "complete" and len(srv.requests) == 2
         assert a.submit("normal") == ("replied", replies[2])
         assert len(srv.requests) == 3 and go.load(a.h) == state
     finally:
@@ -90,6 +93,53 @@ def test_go_terminal_command_dispatch(tmp_path):
         app.start_turn = lambda msg: a.submit(msg, task=app.go_run)
         Interactive.command(app, "/go check project")
         Interactive.command(app, "/go status")
-        assert "complete" in messages[-1] and len(srv.requests) == 1
+        assert "/go confirm" in messages[-1] and len(srv.requests) == 1
     finally:
         srv.close()
+
+
+def test_failed_start_does_not_replace_state(tmp_path):
+    from freehand.runtime.agent import Agent
+
+    app = owner(Agent(tmp_path))
+
+    def fail(_):
+        raise ValueError("missing credentials")
+
+    for previous in (None, dict(go.new_task("old"), status="complete")):
+        if previous:
+            go.write_json(tmp_path / ".state" / "go.json", previous)
+        with pytest.raises(ValueError, match="missing credentials"):
+            go.command(app, "new", fail)
+        assert app.go_run is None and go.load(tmp_path) == previous
+
+
+def test_status_with_and_without_live_session_lock(tmp_path):
+    from freehand.control import Controller
+    from freehand.runtime.agent import Agent
+
+    app = owner(Agent(tmp_path))
+    with app.agent._session_lock():
+        go.write_json(tmp_path / ".state" / "go.json", dict(go.new_task("check"), status="active"))
+        assert Controller.locked_elsewhere(app)
+        assert "active" in go.command(app, "status", None)
+    assert not Controller.locked_elsewhere(app)
+    assert "paused" in go.command(app, "status", None)
+
+
+def test_edit_updates_only_specified_limits(tmp_path):
+    from freehand.runtime.agent import Agent
+
+    app = owner(Agent(tmp_path))
+    with app.agent._session_lock():
+        data = go.new_task("--tokens 500 --steps 7 first")
+        data.update(steps=2, tokens=260)
+        go.write_json(tmp_path / ".state" / "go.json", data)
+    go.command(app, "edit --steps 4 second", None)
+    assert go.load(tmp_path)["step_limit"] == 4 and go.load(tmp_path)["token_limit"] == 500
+    go.command(app, "edit --tokens 800 third", None)
+    state = go.load(tmp_path)
+    assert state["step_limit"] == 4 and state["token_limit"] == 800
+    assert state["tokens"] == 260 and state["steps"] == 2
+    with pytest.raises(ValueError):
+        go.command(app, "confirm", None)

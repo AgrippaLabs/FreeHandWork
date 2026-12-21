@@ -4455,6 +4455,10 @@ async function send(mode = "steer") {
   hidePopup();
   if (text.startsWith("!")) return runShell(text);
   const task = /^\/go(?:\s|$)/.test(input.value);
+  if (task && !view.session && /^\/go(?:\s+(?:status|clear|pause|resume|confirm|edit(?:\s.*)?))?$/s.test(text)) {
+    notice("No task in this conversation. Use /go <task> to start one.");
+    return;
+  }
   if (task && (view.images.length || view.files.length)) {
     notice("Send attachments separately before starting /go.");
     return;

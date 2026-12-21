@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
 from freehand import attachments, export, go, hooks, inputs, session, ui
-from freehand.runtime import filelock, imagefiles, shell as command_shell
+from freehand.runtime import auth, filelock, imagefiles, shell as command_shell
 from freehand.runtime.agent import Agent, Cancelled, SessionBusy, image_part
 from freehand.snapshots import SnapshotError, Snapshots
 from freehand.suggestions import Suggestions
@@ -516,7 +516,7 @@ class Controller:
         if self.busy:
             return False
         try:
-            stream = open(self.agent.state_dir / "session.lock", "a+")
+            stream = open(filelock.session_lock_path(self.dir, auth.home()), "a+")
         except OSError:
             return False
         with stream:

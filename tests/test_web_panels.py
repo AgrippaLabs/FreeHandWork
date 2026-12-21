@@ -108,3 +108,16 @@ def test_diff_lines_carry_their_numbers_and_file_for_a_review_comment_and_are_co
     assert numbers == [3, 4, 4, 5]                    # kept 3; old line 4 removed; new lines 4 and 5 added
     assert '<span class="t-c"># changed</span>' in html                     # coloured as Python
     assert "d-ctx" in html and not html.rstrip().endswith('<span class="d-num">0</span>')
+
+
+def test_go_status_without_a_session_does_not_create_one():
+    source = (WEB / "app.js").read_text(encoding="utf-8")
+    send = source[source.index("async function send(mode"):source.index("const runShell = async")]
+    result = run("""(() => {
+      const view = {session:null, files:[], images:[]}, input = {value:'/go status'}, backlog = {};
+      const attachmentReads = [], pendingAttachments = () => [], rememberSent = () => {}, hidePopup = () => {};
+      const notices = [], notice = text => notices.push(text);
+      let calls = 0;
+      const ensureSession = () => { calls++; };
+    """ + send + "send(); return [calls, notices.at(-1)]; })()")
+    assert result[0] == 0 and result[1].startswith("No task")

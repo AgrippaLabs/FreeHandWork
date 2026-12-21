@@ -1583,7 +1583,7 @@ def test_go_api_is_explicit_and_persists_status(tmp_path, client):
         assert client.request(path, {"arg": "status"})[1]["result"] == "task"
         assert not srv.requests
         assert client.request(path, {"arg": "test a task"})[1]["result"] == "started"
-        wait_until(lambda: "complete" in client.request(path, {"arg": "status"})[1]["message"], what="go finish")
+        wait_until(lambda: "/go confirm" in client.request(path, {"arg": "status"})[1]["message"], what="go finish")
         assert len(srv.requests) == 2
     finally:
         srv.close()
@@ -1614,7 +1614,7 @@ def test_go_pause_during_request_and_explicit_resume(tmp_path, client):
         assert len(srv.requests) == 1
         assert client.request(path, {"arg": "resume"})[1]["result"] == "started"
         wait_until(lambda: not client.hub.controller(sid).busy, what="resumed task")
-        assert "complete" in client.request(path, {"arg": "status"})[1]["message"]
+        assert "complete" in client.request(path, {"arg": "confirm"})[1]["message"]
     finally:
         release.set()
         srv.close()
