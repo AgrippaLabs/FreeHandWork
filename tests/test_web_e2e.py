@@ -1166,3 +1166,24 @@ def test_web_e2e_the_opening_animation_ends_as_the_sidebar_logo_and_plays_once_p
         httpd.shutdown()
         httpd.server_close()
         srv.close()
+
+
+def test_web_e2e_go_direct_request_and_local_confirmation(tmp_path, isolated_home, chrome_page):
+    srv = FakeResponses([[say("Verified\n[go:complete]")]])
+    httpd = _serve_page(tmp_path, srv, chrome_page)
+    try:
+        _type(chrome_page, 'Запусти режим go и проверь сборку')
+        _press(chrome_page, 'Enter', 13)
+        ready = "view.state?.go?.actions.includes('confirm') && !view.sending"
+        chrome_page.wait_for(ready)
+        assert 'AUTO' in chrome_page.eval("document.querySelector('#go-card summary').textContent")
+        chrome_page.call('Page.reload')
+        chrome_page.wait_for("typeof view !== 'undefined' && " + ready)
+        chrome_page.eval("document.querySelector('#go-card summary').click()")
+        chrome_page.eval("document.querySelector('#go-card button').click()")
+        chrome_page.wait_for("document.querySelector('#go-card').hidden && !view.sending")
+        assert len(srv.requests) == 1
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        srv.close()

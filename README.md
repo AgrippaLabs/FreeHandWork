@@ -7,21 +7,20 @@
 
 **[Download stable ZIP](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
 
-[0.1.6 · Windows Community Preview](docs/releases/0.1.6-fhw.1.md)
+[v0.1.6-fhw.2 · Windows Community Preview](docs/releases/0.1.6-fhw.2.md)
 
-### `/go` · Persistent tasks
+### `/go 2.0` · Development branch
 
-The **stable ZIP** and managed installs on `fhw-stable` include `/go` in the terminal and web chat.
-The older `v0.1.6-fhw.1` preview ZIP does not include `/go`.
-In the terminal or web chat, try:
+Start a task in the terminal or Web with `/go Check the build and fix failing tests` or simply type:
 
 ```text
-/go --steps 12 Fix the failing tests, rerun them and report what changed.
+Запусти режим go и проверь сборку
 ```
 
-Check `/go status`, interrupt with `/go pause` and continue with `/go resume`, even after reopening the chat.
-Review the result before `/go confirm`. Use `/go edit <objective>` to revise it or `/go clear` to remove the task.
-Each resume grants another run (20 steps by default) and can incur charges. [Limits and examples](docs/go.md)
+New tasks use **AUTO / Balanced** (120 steps, 750,000 reported tokens, 2 hours of active work).
+Use `/go budget` or “Покажи бюджет задачи”, `/go pause`, `/go resume` and `/go confirm` after reviewing the result.
+Resuming may incur charges. [Profiles, direct requests and recovery](docs/go.md).
+The published `v0.1.6-fhw.2` preview contains the earlier `/go`, not `/go 2.0`.
 
 ---
 

@@ -438,7 +438,7 @@ class Controller:
         with self.lock:
             queued, waiting = list(self.queued), list(self.waiting)
         return {"id": self.dir.name, "title": info.get("title") or "", "cwd": str(self.cwd), "busy": self.busy,
-                "project": session.project_path(info), "stopping": self.stopping,
+                "project": session.project_path(info), "stopping": self.stopping, "go": go.card(self),
                 "retry": self.retry, "transport_notice": self.transport_notice,
                 "elsewhere": bool(self.elsewhere and not self.busy),
                 "pinned": bool(info.get("pinned")), "archived": bool(info.get("archived")),
@@ -661,8 +661,12 @@ class Controller:
         with self.lock:
             try:
                 return go.command(self, arg, self.send)
+            except go.Conflict as exc:
+                return str(exc)
             except ValueError as exc:
                 raise ControlError(str(exc)) from None
+            finally:
+                self.emit({'type': 'task_changed', 'state': self.state()})
 
     def send(self, text: str, images: list[tuple[str, bytes]] | None = None, mode: str = "steer") -> str:
         """Start a turn, steer the running one, or defer a separate turn until it finishes.
