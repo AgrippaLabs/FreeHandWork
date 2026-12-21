@@ -1601,7 +1601,7 @@ class Interactive:
         running = self.go_run
         if running is not None:
             data = running.data
-            return f"/go · {data['steps']} steps · {data['tokens']:,} tokens" + (f" · {line}" if line else "")
+            return go.compact(data) + (f" · {line}" if line else "")
         return line
 
     def interrupt(self) -> None:
@@ -1907,6 +1907,8 @@ class Interactive:
     def handle(self, text: str) -> str | None:
         stripped = text.strip()
         literal = bool(text[:1].isspace())
+        if not self.images and (action := go.intent(text)):
+            stripped = '/go ' + action
         if not literal and stripped.startswith("!"):
             self.shell(stripped)
             return None
@@ -2742,7 +2744,21 @@ class Interactive:
                 self.start_turn(objective)
 
             try:
-                message = go.command(self, text[3:].strip(), start_task)
+                action = text[3:].strip()
+                if not action and (panel := go.card(self)):
+                    self.say(panel['detail'])
+                    choices = panel['actions']
+                    if not choices:
+                        return None
+                    rows = [('Back', '')] + [('/go ' + a, '') for a in choices]
+                    pick = self.select(panel['title'], rows, filterable=False)
+                    if not pick:
+                        return None
+                    action = choices[pick - 1]
+                    if action in ('edit', 'budget', 'cancel', 'replace', 'accept-next', 'accept-source'):
+                        self.prefill = '/go ' + action + (' ' if action in ('edit', 'budget') else '')
+                        return None
+                message = go.command(self, action, start_task)
                 if message:
                     self.say(message)
             except ValueError as exc:

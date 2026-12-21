@@ -1633,3 +1633,24 @@ def test_go_pause_during_request_and_explicit_resume(tmp_path, client):
     finally:
         release.set()
         srv.close()
+
+
+def test_go_direct_input_is_local_not_an_assistant_command(tmp_path, client):
+    srv = FakeResponses([[say('Verified\n[go:complete]')]])
+    try:
+        session.save_setting('api_base', srv.url)
+        session.save_setting('session_titles', 'off')
+        session.set_trust(tmp_path, True)
+        _, made = client.request('/api/sessions', {})
+        sid = made['id']
+        path = f'/api/sessions/{sid}/message'
+        post = lambda text: client.request(path, {'text': text, 'direct_task_input': True})
+        assert post('Запусти режим go и проверь сборку')[1]['result'] == 'started'
+        c = client.hub.controller(sid)
+        wait_until(lambda: not c.busy, what='task report')
+        assert 'confirm' in c.state()['go']['actions']
+        assert 'AUTO' in post('Покажи бюджет задачи')[1]['message']
+        assert len(srv.requests) == 1
+        assert srv.requests[0]['input'][0]['content'][0]['text'].endswith('проверь сборку')
+    finally:
+        srv.close()

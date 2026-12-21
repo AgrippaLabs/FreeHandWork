@@ -776,7 +776,10 @@ class Agent:
 
     @property
     def tools(self) -> list[dict[str, Any]]:
-        return tool_specs(self.user, interactive=self._interactive)
+        tools = tool_specs(self.user, interactive=self._interactive)
+        if getattr(self, '_task_spec', None):
+            tools.append(self._task_spec)
+        return tools
 
     # ---- files -------------------------------------------------------------------------------------------------- #
     def log(self, msg: str) -> None:
@@ -1322,6 +1325,9 @@ class Agent:
                 retries += 1
                 continue
             force_refresh = False
+            guard = getattr(self, '_task_guard', None)
+            if guard and not guard(self.provider.name, kind):
+                raise ModelError(0, 'Task paused: provider or billing source changed. Check /go status.')
             self.meta["auth"] = kind
             try:
                 return self._send_request(token, kind)
@@ -1703,8 +1709,9 @@ class Agent:
         def send() -> None:
             nonlocal usage, status
             try:
-                token, _ = self.credentials()
-                if token:
+                token, kind = self.credentials()
+                guard = getattr(self, '_task_guard', None)
+                if token and (not guard or guard(self.provider.name, kind)):
                     usage = refresh(self, token, wire, tracker)
             except Exception as exc:  # noqa: BLE001 -- don't log provider error bodies or fail the command
                 status = getattr(exc, "status_code", None)
@@ -1830,6 +1837,8 @@ class Agent:
                 self.flush_notes()
                 if task is not None:
                     task.begin(self)
+                    self._task_spec = getattr(task, 'event_spec', None)
+                    self._task_guard = getattr(task, 'authorize', None)
                     saved_prompt = self.prompt
                     self.prompt += task.instructions
                 self.items.append(self.provider.user([{"type": "input_text", "text": text}, *(images or [])]))
@@ -1841,6 +1850,8 @@ class Agent:
                     task.status = "usage_limited"
                 elif task is not None and status in ("stopped_max_cost", "stopped_max_turns"):
                     task.status = "budget_limited"
+                if task is not None and hasattr(task, 'stop_reason'):
+                    task.stop_reason(status)
                 if status == "done":  # A headless follow-up still replies within a resumable session.
                     status = "replied"
             except (Cancelled, KeyboardInterrupt):
@@ -1851,6 +1862,8 @@ class Agent:
             finally:
                 if saved_prompt is not None:
                     self.prompt = saved_prompt
+                    self._task_spec = None
+                    self._task_guard = None
                     task.finish(self)
             self.meta["status"] = "idle" if status in ("replied", "done") else status
             self.meta["finish_summary"] = None if status in ("replied", "done") else summary
@@ -1890,7 +1903,7 @@ class Agent:
                 return "stopped_max_cost", reason
             self._check_cancel()
             if task is not None and not task.step(self):
-                return "stopped_task_budget", "Task budget reached. Check /go status or use /go resume."
+                return "stopped_task_budget", "Task stopped. Check /go status for limits and next actions."
             self.load_transcript_if_edited()
             # Older histories and offline edits may still refer to local files. Freeze them before the first send.
             frozen = _images.capture(self)
@@ -1998,6 +2011,8 @@ class Agent:
             if resp.get("_steered"):
                 self.steered(list(resp["_steered"]))
             self.account(resp)
+            if task is not None and hasattr(task, 'checkpoint'):
+                task.checkpoint(self, resp.get("usage"))
             rollback = None
             if checkpoint is not None:
                 self.meta["compaction_usage"] = {**checkpoint, "tokens": m["last_context_tokens"]}
@@ -2034,6 +2049,9 @@ class Agent:
                 self.journal("assistant", text=reply)
             if resp.get("input_transformations"):        # Anthropic: thinking blocks the API dropped (e.g. after edits)
                 self.journal("input_transformations", entries=resp["input_transformations"])
+            event_batch = task is not None and any(c.get('name') == 'task_event' for c in calls)
+            if event_batch and (len(calls) != 1 or resp.get('status') == 'incomplete'):
+                task.event(None)
             for k, call in enumerate(calls, 1):
                 self._check_cancel()
                 name = call.get("name")
@@ -2043,6 +2061,8 @@ class Agent:
                     args, result = {}, f"{name}: arguments are not valid JSON ({exc})"
                 else:
                     result = call.get("invalid") or invalid_arguments(name, args)
+                if event_batch:
+                    result = task.event_stop or task.event(args if not result else None)
                 m["tool_calls"] += 1
                 self.journal("tool_call", tool=name, args=json.dumps(args, ensure_ascii=False))   # whole: replay and traces need it
                 # output: where a command's output is being written, for a display to show it as it comes
@@ -2071,6 +2091,8 @@ class Agent:
             self.save_transcript()
             self.save_meta()
             self.log(self.status_line()[10:] + f" | {len(calls)} tool calls | {len(self.items)} items")
+            if event_batch and task.event_stop:
+                return ("replied" if interactive else "done"), task.event_stop
             # A reply cut off by the output limit is not the model's decision to stop: it gets another call.
             if not calls and resp.get("status") != "incomplete":
                 if task is not None and task.reply(reply):
