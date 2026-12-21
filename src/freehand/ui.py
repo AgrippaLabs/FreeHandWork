@@ -1601,7 +1601,7 @@ class Interactive:
         running = self.go_run
         if running is not None:
             data = running.data
-            return f"/go · {data['steps']} steps · {data['tokens']:,} tokens" + (f" · {line}" if line else "")
+            return go.compact(data) + (f" · {line}" if line else "")
         return line
 
     def interrupt(self) -> None:
@@ -1907,6 +1907,8 @@ class Interactive:
     def handle(self, text: str) -> str | None:
         stripped = text.strip()
         literal = bool(text[:1].isspace())
+        if not self.images and (action := go.intent(text)):
+            stripped = '/go ' + action
         if not literal and stripped.startswith("!"):
             self.shell(stripped)
             return None
