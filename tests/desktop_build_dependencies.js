@@ -40,6 +40,15 @@ for (const load of [builderRequire, universalRequire]) {
   assert.equal(minimatch("Frameworks/example.dylib", "*.node", { matchBase: true }), false);
   assert.equal(new Minimatch("**/*", { dot: true }).match("nested/.hidden"), true);
 }
+// The patched plist is ESM; all three CommonJS packaging consumers must still read and write entitlements.
+const signingRequire = createRequire(builderRequire.resolve("@electron/osx-sign"));
+const entitlements = fs.readFileSync(path.join(root, "build/entitlements.mac.plist"), "utf8");
+for (const load of [builderRequire, universalRequire, signingRequire]) {
+  const plist = load("plist");
+  const parsed = plist.parse(entitlements);
+  assert.equal(parsed["com.apple.security.cs.allow-jit"], true);
+  assert.deepEqual(plist.parse(plist.build(parsed)), parsed);
+}
 const spawn = desktopRequire("cross-spawn");
 const child = spawn.sync(process.execPath, ["-e", "process.stdout.write(process.argv[1])", "literal a & b"],
   { encoding: "utf8" });

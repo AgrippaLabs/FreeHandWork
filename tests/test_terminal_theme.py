@@ -148,7 +148,9 @@ def test_notifications_preserve_a_draft_and_work_while_a_picker_is_open(tmp_path
         wait_until(lambda: drv.app.renderer.theme == "light")
         assert drv.app.prompt.buffer.document == before
         drv.send("\x15\x05\x15/theme\r")
-        wait_until(lambda: drv.app.asking == "Theme")
+        # The title is assigned before run_question registers and starts the picker.
+        wait_until(lambda: drv.app.asking == "Theme" and tui._questions and tui._questions[-1].is_running,
+                   what="the theme picker to accept input")
         question = tui._questions[-1]
         drv.send("\x1b[?997;1n")
         wait_until(lambda: drv.app.renderer.theme == "dark")
