@@ -22,6 +22,39 @@ Use `/go budget` or “Покажи бюджет задачи”, `/go pause`, `
 Resuming may incur charges. [Profiles, direct requests and recovery](docs/go.md).
 The stable channel and `v0.1.6-fhw.3` include `/go 2.0`.
 
+#### `/go` commands
+
+```text
+/go Check the build and fix errors
+/go --profile economy Review the documentation
+/go --budget manual --steps 12 --tokens 80000 Check the tests
+```
+
+| Command | Action |
+|---|---|
+| `/go` | Open the task menu in the terminal or show status |
+| `/go status` | Show the goal, usage and stop reason |
+| `/go budget` | Inspect limits and usage |
+| `/go budget auto economy` | Switch to the economy profile |
+| `/go budget --total-tokens 500000` | Set a cumulative ceiling, not an increment |
+| `/go pause` | Pause work without undoing changes |
+| `/go resume` | Continue with the remaining budget |
+| `/go edit <goal>` | Revise an idle task, then resume explicitly |
+| `/go confirm` | Accept a reported result without a model call |
+| `/go cancel` | Cancel an idle task and archive it |
+| `/go clear` | Remove task state and backups, not the chat |
+| `/go history` | List archived tasks |
+| `/go history show N` | Inspect entry N |
+| `/go history copy N` | Start or stage a copy of entry N |
+| `/go history delete N` | Delete archive entry N |
+| `/go recover` | Restore missing or damaged state from backup |
+| `/go accept-next` | Accept the report and start the staged goal |
+| `/go replace` | Cancel the old task and start the staged goal |
+| `/go start-next` | Start the staged goal after confirmation or cancellation |
+| `/go discard-next` | Drop only the staged goal |
+| `/go accept-source` | Accept a reviewed billing source change before resuming |
+| `/go help` | Show help |
+
 ---
 
 **A coding agent in your Windows terminal.** Explore a codebase, edit files and run tests in native PowerShell.
