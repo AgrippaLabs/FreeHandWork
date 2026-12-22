@@ -1079,10 +1079,11 @@ class InputArea:
     def _text_changed(self) -> None:
         self.menu_closed = False
         self.help = False
+        self._menu_cursor = self.buffer.cursor_position
         self.menu, self.menu_at = self._suggest(self.buffer.document.text_before_cursor), 0
 
     def _suggest(self, before: str) -> list[tuple[str, str, str]]:
-        if before.startswith("/") and " " not in before and "\n" not in before:
+        if before.startswith("/") and not any(ch.isspace() for ch in before):
             starts = [c for c in self.commands if c.startswith(before)]
             inside = [c for c in self.commands if before[1:] and before[1:] in c[1:] and c not in starts]
             return [(c, c, self.commands[c]) for c in starts + inside]
@@ -1104,9 +1105,12 @@ class InputArea:
         return []
 
     def menu_visible(self) -> bool:
-        return bool(self.menu) and not self.menu_closed
+        # Cursor-only moves do not trigger on_text_changed. Never accept a stale completion.
+        return bool(self.menu) and not self.menu_closed and self.buffer.cursor_position == self._menu_cursor
 
     def _accept_menu(self) -> str:
+        if not self.menu_visible():
+            return ""
         insert = self.menu[self.menu_at][0]
         before = self.buffer.document.text_before_cursor
         token = before.split()[-1]
@@ -1191,7 +1195,7 @@ class InputArea:
             insert = self.menu[self.menu_at][0]
             if insert.startswith("/"):
                 before = self.buffer.document.text_before_cursor
-                if insert in self.needs_arg or len(before) > len(before.split()[-1]):
+                if insert in self.needs_arg or any(ch.isspace() for ch in before):
                     self._accept_menu()
                     if not self.buffer.document.text_after_cursor[:1].isspace():
                         self.buffer.insert_text(" ")

@@ -762,3 +762,30 @@ def test_a_link_in_a_reply_reads_as_its_words_and_address_not_as_escape_codes():
     c.print("[link=https://x.example]linked[/link] words")                 # a hyperlink from anywhere else
     shown = ["".join(t for _, t in log._parse(line)).rstrip() for line in log.lines if line.strip()]
     assert shown == ["See the docs (https://example.com/docs) now.", "linked words"]
+
+
+def test_cursor_movement_invalidates_slash_completion():
+    area = input_area(100, ("model", None, ""), commands={"/diff": "Show changes"})
+    area.buffer.insert_text("/di")
+    assert area.menu_visible()
+    for pos in (0, 1, 2):
+        area.buffer.cursor_position = pos
+        assert not area.menu_visible()
+        assert area._accept_menu() == "" and area.buffer.text == "/di"
+    area.buffer.cursor_position = 3
+    assert area.menu_visible() and area._accept_menu() == "/diff"
+    assert area.buffer.text == "/diff"
+    area.skills = ["/diff"]
+    area.buffer.reset()
+    area.buffer.insert_text("  /di")
+    assert area.menu_visible()
+    area.buffer.cursor_position = 2
+    assert not area.menu_visible() and area._accept_menu() == ""
+    assert area.buffer.text == "  /di"
+
+
+def test_enter_and_tab_after_home_do_not_accept_stale_command():
+    for key in ("", "\t"):
+        area = input_area(100, ("model", None, ""), commands={"/diff": "Show changes"})
+        area.app.input.send_text("/di\x1b[H" + key + "\r")
+        assert area.read().strip() == "/di"
