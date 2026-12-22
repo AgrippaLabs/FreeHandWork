@@ -1835,25 +1835,46 @@ def secret(title: str, *, style: Any, subtitle: str = "", input: Any = None, out
 
 
 def ask(title: str, *, style: Any, subtitle: str = "", default: str = "", input: Any = None, output: Any = None,
-        log: ScreenLog | None = None, hidden: bool = False) -> str | None:
+        log: ScreenLog | None = None, hidden: bool = False, choices: tuple[str, ...] = ()) -> str | None:
     """A line to type (*hidden*: shown as dots, its spaces dropped, as a key's are): Enter returns it, Esc gives it
     up (None)."""
     buffer = Buffer(multiline=False, document=Document(default, len(default)))
+    selected = 0
 
     def head() -> Fragments:
         out: Fragments = [("class:title", f" {title}\n")]
         for para in subtitle.splitlines():
             out += [("class:dim", f" {line}\n") for line in wrap(para.strip(), max(_columns(app) - 2, 8))]
+        if choices:
+            size = max(1, min(len(choices), _rows(app) - len(out) - 5))
+            first = max(0, min(selected - size // 2, len(choices) - size))
+            for i in range(first, first + size):
+                active = i == selected and not buffer.text.strip()
+                label = fit(choices[i], max(8, _columns(app) - 8))
+                out.append(('class:accent.bold' if active else '', f" {'›' if active else ' '} {i + 1}. {label}\n"))
         return out
 
     def foot() -> Fragments:
+        if choices:
+            return [('class:dim', '\n ↑↓ select · type your own answer · enter send · esc defer')]
         count = f"{len(buffer.text)} characters · " if buffer.text and hidden else ""
         return [("class:dim", f"\n {count}enter {'save' if hidden else 'done'} · esc cancel")]
 
     kb = KeyBindings()
 
+    if choices:
+        @kb.add('up')
+        @kb.add('down')
+        def move(event: Any) -> None:
+            nonlocal selected
+            step = 1 if event.key_sequence[0].key == Keys.Down else -1
+            selected = (selected + step) % len(choices)
+
     @kb.add("enter")
     def _(event: Any) -> None:
+        if choices and not buffer.text.strip():
+            event.app.exit(result=choices[selected])
+            return
         text = "".join(buffer.text.split()) if hidden else buffer.text.strip()
         event.app.exit(result=text or None)
 

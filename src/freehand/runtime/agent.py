@@ -889,6 +889,9 @@ class Agent:
         return [text for text, _ in self.take_pending()]
 
     def _on_stream(self, kind: str, data: dict[str, Any]) -> None:
+        if (kind.endswith('.delta') and data.get('delta') and hasattr(self, '_request_start')
+                and self._first_delta_ms is None):
+            self._first_delta_ms = round((time.monotonic() - self._request_start) * 1000)
         self._check_cancel()
         if self._compacting:
             return
@@ -1198,6 +1201,10 @@ class Agent:
         self._pending_summaries = []
         self._response_started = False
         self._last_transport = "http"
+        self._request_start = time.monotonic()
+        self._first_delta_ms = None
+        self._payload_bytes = None
+        self._input_mode = "full"
         try:
             out = self.provider.send(self._summary_request or self, token, kind)
         except BaseException as exc:
@@ -2109,6 +2116,8 @@ class Agent:
                         self.journal("tool_error", tool=name, error=result[:3000])
                 self.items.append(self.provider.tool_result(call.get("call_id"), result))
                 display = f'[{outcome}] {result}' if control_batch else result
+                if event_batch and name == 'task_event' and task.data.get('reason') != 'protocol_invalid':
+                    display = f'[{task.status if task.event_stop else "active"}] {result}'
                 self.observe("tool_end", name=name, args=args, result=display)
             # The next disposable session imports the new tool output too. Keep this estimate out of billing.
             if calls and self.cfg.get("provider") == _providers.COPILOT:

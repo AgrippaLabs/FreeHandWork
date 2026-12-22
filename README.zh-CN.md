@@ -5,19 +5,15 @@
 
 ![FreeHandWork](docs/assets/fhw.svg)
 
-**[下载稳定版 (ZIP)](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
-
-[0.1.6 · Windows Community Preview](docs/releases/0.1.6-fhw.1.md)
-
-[`/go` · Task mode](docs/go.md)
-
-[更新和回滚 · Windows CLI](docs/updates.md)
-
 **独立社区分支，在 Windows 上直接使用 PowerShell，无需 WSL 或 Git Bash。**
 
 [Microsoft FreeHand](https://github.com/microsoft/FreeHand) · Windows: PowerShell · Linux / macOS: Bash
 
 网页终端使用 ConPTY，支持 Unicode 输入，并通过 Job Objects 管理进程。
+
+**[下载稳定版 (ZIP)](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
+
+[v0.1.6-fhw.4 · Windows Community Preview](docs/releases/0.1.6-fhw.4.md)
 
 > 请选择普通安装或可更新安装，无需同时安装。若 WinGet 提示安装缺失组件，输入 `y` 同意，按回车取消。
 
@@ -49,6 +45,26 @@ freehand
 
 [安装与卸载](docs/windows.md) · [架构](docs/fhw.md) · [本地测试 (Windows 10)](docs/windows10-validation.md) ·
 [Desktop (Node 22.12+)](desktop/README.md) · [MIT](LICENSE)
+
+## `/go 2.2` · Intelligent AUTO
+
+`/go 检查构建`
+
+<table>
+<tr>
+<td width="50%"><strong>选择任务</strong><br><code>/go queue</code></td>
+<td width="50%"><strong>回答问题</strong><br><code>/go answer …</code></td>
+</tr>
+<tr>
+<td width="50%"><strong>设置限额</strong><br><code>/go budget</code></td>
+<td width="50%"><strong>检查结果</strong><br><code>/go status</code></td>
+</tr>
+</table>
+
+开发分支。启动或恢复任务可能会产生费用。
+[使用指南](docs/go.md) · `/go pause` · `/go resume` · `/go renew`
+
+[更新和回滚 · Windows CLI](docs/updates.md)
 
 ## 更新与回滚
 

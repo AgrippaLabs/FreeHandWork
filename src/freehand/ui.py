@@ -1071,7 +1071,10 @@ class Renderer:
             self.last_output = (head, result)
         else:
             ok = name == 'go_control' and result.startswith(('[success]', '[queued]', '[blocked]'))
-            self.result(name, args, ok, result.splitlines()[:3])
+            if name == 'task_event':
+                ok = result.startswith(('[active]', '[reported]', '[blocked]', '[paused]', '[waiting]'))
+            lines = result.splitlines()
+            self.result(name, args, ok, lines if name == 'task_event' else lines[:3])
 
     def end_group(self) -> None:
         """The run of commands is over: it becomes its summary line (printed now where it could not be drawn live)."""
@@ -1427,6 +1430,7 @@ class Interactive:
 
     def open(self, session_dir: Path) -> None:
         self.dir = session_dir
+        self.check_question = True
         self.agent = Agent(session_dir)
         self.agent.log_to_stderr = False
         self.agent.login_hint = "/login"           # a failed sign-in is fixed from here, without leaving
@@ -1781,6 +1785,7 @@ class Interactive:
         if connections.saved_models(self.agent.cfg) is None:
             warm_models(self.agent.cfg)              # /model and Alt-P then open at once
         self.prompt = self.make_prompt()
+        self.prompt.app.before_render += self.wake_question
         self.pt_input, self.pt_output = self.prompt.app.input, self.prompt.app.output
         self.terminal_theme = TerminalTheme(self.pt_input, self.pt_output, self.terminal_appearance)
         threading.Thread(target=self.follow_output, name="freehand-follow", daemon=True).start()
@@ -1829,6 +1834,12 @@ class Interactive:
                     and g.calls and g.calls[-1]["result"] is None:
                 g.block.changed()
 
+    def wake_question(self, app: Any) -> None:
+        # Only the input thread may switch from the composer to a modal.
+        if self.check_question and not self.busy and app.is_running and not app.is_done:
+            self.prefill = self.prompt.buffer.text
+            app.exit(result='')
+
     def loop(self, patch_stdout: Any) -> int:
         assert self.prompt is not None
         # inline, output from the working thread appears above the input; on the full screen it goes to the log
@@ -1838,6 +1849,11 @@ class Interactive:
                     self.setup_due = False
                     self.login()
                     continue
+                if self.check_question and not self.busy:
+                    self.check_question = False
+                    if not self.first and (panel := go.card(self)) and panel.get('decision'):
+                        self.handle('/go')
+                        continue
                 prefill, self.prefill = self.prefill, ""
                 try:
                     self.prompt.skills = []
@@ -2162,13 +2178,15 @@ class Interactive:
 
         try:
             try:
-                self.agent.go_control = go.Control(self)
+                control = self.agent.go_control = go.Control(self)
                 task = self.go_run
                 options = {"task": task} if task is not None else {}
                 status, summary = self.agent.submit(text, [p for p in parts if p], clear_cancel=False,
                                                     on_cancel=stopped, **options)
             finally:
                 task = self.go_run
+                if task or control.stop:
+                    self.check_question = True
                 self.agent.go_control = None
                 self.go_run = None
         except (Cancelled, KeyboardInterrupt):
@@ -2747,22 +2765,51 @@ class Interactive:
 
             try:
                 action = text[3:].strip()
-                if not action and (panel := go.card(self)):
+                question_id = None
+                panel = go.card(self) if not action else None
+                if panel and panel.get('question_id') and not any(
+                        a.startswith('switch ') or a == 'replace' for a in panel['actions']):
+                    question_id = panel['question_id']
+                    answer = tui.ask('/go · Answer', subtitle=clean(panel['question']), style=self.style,
+                                     choices=tuple(panel['choices']), input=self.pt_input, output=self.pt_output,
+                                     log=self.log)
+                    if not answer:
+                        return None
+                    action = 'answer ' + answer
+                elif panel:
                     self.say(panel['detail'])
                     choices = panel['actions']
                     if not choices:
                         return None
-                    rows = [('Back', '')] + [('/go ' + a, '') for a in choices]
+                    labels = panel.get('labels', {})
+                    rows = [('Back', '')] + [(labels.get(a, a), '/go ' + a) for a in choices]
                     pick = self.select(panel['title'], rows, filterable=False)
                     if not pick:
                         return None
                     action = choices[pick - 1]
-                    if action in ('edit', 'budget', 'cancel', 'replace', 'accept-next', 'accept-source'):
-                        self.prefill = '/go ' + action + (' ' if action in ('edit', 'budget') else '')
+                    if action in ('edit', 'budget') and not getattr(self, 'prefill', ''):
+                        self.prefill = '/go ' + action + ' '
                         return None
-                message = go.command(self, action, start_task)
+                    if action in ('edit', 'budget', 'answer'):
+                        options = tuple(panel.get('choices', ())) if action == 'answer' else ()
+                        value = tui.ask('/go ' + action, style=self.style, input=self.pt_input, output=self.pt_output,
+                                        log=self.log, choices=options)
+                        if not value or not value.strip():
+                            return None
+                        if action == 'answer':
+                            question_id = panel['question_id']
+                        action += ' ' + value.strip()
+                    elif action in ('renew', 'cancel', 'replace', 'discard-next', 'accept-source'):
+                        if not self.select(labels[action] + '?', [('Back', ''), ('Yes', '')], filterable=False):
+                            return None
+                message = go.command(self, action, start_task, question_id=question_id)
+                if action.startswith(('switch ', 'prioritize ')):
+                    self.check_question = True
                 if message:
                     self.say(message)
+            except go.Conflict as exc:
+                self.say(str(exc), "warn")
+                self.check_question = True
             except ValueError as exc:
                 self.say(str(exc), "warn")
         elif cmd == "/login":

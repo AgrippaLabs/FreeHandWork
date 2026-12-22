@@ -9,9 +9,10 @@ import uuid
 
 from freehand.runtime.agent import SessionBusy, write_json
 from .budget import HELP, change_budget, estimate, exhausted, grant, new_task, reserve, working_label
-from .budget import remaining_calls
+from .budget import remaining_calls, renewal
 from .protocol import SPEC, parse
 from .lifecycle import TERMINAL, actions, transition
+from .queue import attach, entries, move, siblings
 from .storage import archive, history, load, save
 
 INSTRUCTIONS = """
@@ -27,6 +28,12 @@ class Conflict(ValueError):
     """The objective is safely staged; clients must not restore a duplicate draft."""
 
 
+def question(data):
+    options = [f'{i}. {label}' for i, label in enumerate(data.get('choices', []), 1)]
+    hint = '/go pick N or ' if options else ''
+    return '\n'.join([data['progress'], *options, hint + '/go answer <text>'])
+
+
 def describe(data: dict[str, Any] | None, *, running: bool = False, limits_only: bool = False) -> str:
     if not data:
         return HELP
@@ -39,11 +46,13 @@ def describe(data: dict[str, Any] | None, *, running: bool = False, limits_only:
         choice = '/go accept-next or ' if data['status'] == 'reported' else ''
         action = 'start-next' if data['status'] in TERMINAL else 'replace'
         status += f" · next: {data['pending']} · {choice}/go {action} or /go discard-next"
+    if not limits_only and data.get('queue'):
+        status += f" · {len(data['queue'])} saved · /go queue"
     reason = data.get('reason') or ''
     if working_label(data):
         reason += ' · ' + working_label(data)
     if not limits_only and data.get('progress'):
-        reason += ' · ' + data['progress']
+        reason += ' · ' + (question(data) if status == 'waiting' else data['progress'])
     if not limits_only and data.get('next_action'):
         reason += ' · next action: ' + data['next_action']
     if data.get('estimated_calls') is not None:
@@ -52,6 +61,8 @@ def describe(data: dict[str, Any] | None, *, running: bool = False, limits_only:
         reason += ' · usage unavailable; verify charges before /go cancel and starting a new task'
     if data.get('cost_known') and not data.get('usage_unknown'):
         reason += f" · estimated ${data.get('cost_usd', 0):.4f}"
+    if not limits_only:
+        reason += telemetry(data)
     if data.get('max_usd'):
         reason += f" · cost limit ${data['max_usd']}"
     if reserve(data):
@@ -66,13 +77,40 @@ def describe(data: dict[str, Any] | None, *, running: bool = False, limits_only:
             f" · {data.get('source', 'source not set')}" + ('' if limits_only else ' · ' + data['objective']))
 
 
+def telemetry(data):
+    total = data.get('input_tokens', 0)
+    cached = data.get('cached_tokens', 0)
+    text = f" · in {total:,} · out {data.get('output_tokens', 0):,}"
+    if total:
+        text += f" · cached {cached:,} ({cached / total:.1%}) · uncached {max(0, total - cached):,}"
+    if 'window_start' in data:
+        start = data['window_start']
+        text += (f" · current window {data['steps'] - start['steps']} steps, "
+                 f"{data['tokens'] - start['tokens']:,} tokens, {int(data['seconds'] - start['seconds'])}s")
+    if 'payload_bytes' in data:
+        text += f" · request bodies {data['payload_bytes']:,} B"
+    if data.get('last_call'):
+        last = data['last_call']
+        text += f" · last {last['transport']}/{last['mode']}"
+        if last['payload_bytes'] is not None:
+            text += f" {last['payload_bytes']:,} B"
+    if data.get('first_delta_ms') is not None:
+        text += f" · first delta {data['first_delta_ms']} ms"
+    if data.get('resume_call'):
+        call = data['resume_call']
+        text += f" · resume {call['ms']} ms, {call['tokens']:,} tokens"
+    return text
+
+
 def create(arg):
     from freehand.session import read_settings
     return new_task(arg, defaults=read_settings().get('go', {}))
 
 
-def command(owner: Any, arg: str, start: Any, *, locked: bool = False, replacement: str | None = None) -> str:
+def command(owner: Any, arg: str, start: Any, *, locked: bool = False,
+            replacement: str | None = None, question_id: str | None = None) -> str:
     """Both clients use the same commands; no text from history can start a task."""
+    answer = None
     arg = arg.strip()
     run = getattr(owner, "go_run", None)
     if arg == 'help':
@@ -101,6 +139,12 @@ def command(owner: Any, arg: str, start: Any, *, locked: bool = False, replaceme
     try:
         with nullcontext() if locked else owner.agent._session_lock():
             if arg == "clear":
+                try:
+                    current = load(owner.dir)
+                except ValueError:
+                    current = None  # Clear remains available for an unreadable state file.
+                if current and (current.get('queue') or current.get('pending')):
+                    raise ValueError('Saved tasks remain. Select or finish them with /go queue before clearing.')
                 for name in ('last-good.json', 'legacy.json'):
                     (path.parent / 'go' / 'recovery' / name).unlink(missing_ok=True)
                 path.unlink(missing_ok=True)
@@ -131,6 +175,38 @@ def command(owner: Any, arg: str, start: Any, *, locked: bool = False, replaceme
                 return describe(recover(path))
             data = load(owner.dir)
             expected = data.copy() if data else None
+            verb, _, value = arg.partition(' ')
+            if arg == 'queue':
+                if not data:
+                    return 'No tasks.'
+                rows = [f"{data['id']} [selected: {data['status']}] {data['objective']}"]
+                rows.extend(f'{key} {label}' for key, label in entries(data))
+                if data.get('pending') and not data.get('queue'):
+                    rows.append('Next: ' + data['pending'])
+                return '\n'.join(rows)
+            if verb in ('switch', 'prioritize'):
+                if not data:
+                    raise ValueError('No tasks.')
+                data = move(data, verb, value.strip())
+                save(path, data)
+                return describe(data)
+            if verb in ('answer', 'pick'):
+                if not data or data['status'] != 'waiting':
+                    raise ValueError('No question pending.')
+                if question_id is not None and question_id != data['run_id']:
+                    raise ValueError('Question changed. Check /go status.')
+                answer = value.strip()
+                if verb == 'pick':
+                    choices = data.get('choices', [])
+                    index, _, identity = answer.partition(' ')
+                    if identity and identity != data['run_id']:
+                        raise ValueError('Question changed. Check /go status.')
+                    if not index.isdecimal() or len(index) > 2 or not 1 <= int(index) <= len(choices):
+                        raise ValueError('Choose a listed number or use /go answer <text>.')
+                    answer = choices[int(index) - 1]
+                if not answer:
+                    raise ValueError('Use /go answer <text>.')
+                arg = 'resume'
             if arg == 'accept-source':
                 if not data or not data.get('requested_source') or data['status'] != 'blocked':
                     raise ValueError('No source change to accept.')
@@ -144,13 +220,27 @@ def command(owner: Any, arg: str, start: Any, *, locked: bool = False, replaceme
                 if arg == 'confirm' and data['status'] != 'reported':
                     raise ValueError('Only a task reported finished can be confirmed.')
                 if arg == 'discard-next':
-                    data.pop('pending', None)
+                    if not data.get('pending'):
+                        raise ValueError('No queued goal.')
+                    attach(data, data.get('queue', [])[1:])
                 elif arg != 'pause' or data['status'] == 'active':
                     transition(data, {'confirm': 'complete', 'cancel': 'cancelled', 'pause': 'paused'}[arg])
                     if data['status'] in TERMINAL:
                         archive(path, data)
                 save(path, data)
                 return describe(data)
+            if arg == 'renew':
+                limits = renewal(data) if data and not locked else None
+                if not limits:
+                    raise ValueError('AUTO renewal unavailable. Review /go budget.')
+                data['window_start'] = {key: data[key] for key in ('steps', 'tokens', 'seconds')}
+                data.update(limits)
+                data.pop('working', None)
+                data['estimated_calls'] = remaining_calls(data, data.get('forecast_tokens', 0))
+                if data['status'] != 'budget_limited':
+                    save(path, data)
+                    return describe(data)
+                arg = 'resume'
             if arg == 'resume' or arg.startswith(('edit ', 'budget ')) or arg == 'edit':
                 if not data or data['status'] in TERMINAL:
                     raise ValueError('No unfinished task. ' + HELP)
@@ -161,6 +251,8 @@ def command(owner: Any, arg: str, start: Any, *, locked: bool = False, replaceme
                         data = new_task(arg[4:].strip(), data)
                     save(path, data)
                     return describe(data) + ' · /go resume'
+                if data['status'] == 'waiting' and answer is None:
+                    raise ValueError(question(data))
                 if data.get('usage_unknown') and (data['total_tokens'] or data['token_limit'] or data.get('max_usd')):
                     raise ValueError('Unknown prior usage. Review charges before cancelling or replacing the task.')
                 if exhausted(data):
@@ -178,16 +270,23 @@ def command(owner: Any, arg: str, start: Any, *, locked: bool = False, replaceme
                     raise ValueError('Check /go status before starting the pending task.')
                 if arg == 'accept-next' and data['status'] != 'reported':
                     raise ValueError('Only reported tasks can be accepted.')
-                data = create(data['pending'])
+                if replacement and not expected.get('pending'):
+                    data = attach(create(replacement), siblings(expected, create))
+                else:
+                    items = siblings(data, create)
+                    data = attach(items[0], items[1:])
+                    data.pop('queued_goal', None)
                 if arg != 'start-next':
                     data['previous_outcome'] = 'complete' if arg == 'accept-next' else 'cancelled'
             else:
                 candidate = create(arg)
                 if data and data['status'] not in TERMINAL:
-                    data['pending'] = arg
+                    items = siblings(data, create)
+                    items.append(dict(candidate, queued_goal=arg))
+                    attach(data, items)
                     save(path, data)
                     raise Conflict(describe(data) + ' · /go resume to keep working')
-                data = candidate
+                data = attach(candidate, siblings(data, create))
     except SessionBusy as exc:
         if arg == 'pause':
             current = load(owner.dir)
@@ -197,7 +296,7 @@ def command(owner: Any, arg: str, start: Any, *, locked: bool = False, replaceme
         raise ValueError(str(exc)) from None
     owner.go_run = Run(path, data, expected)
     try:
-        start(data["objective"])
+        start(data["objective"] if answer is None else answer)
     except BaseException:
         owner.go_run = None
         raise
@@ -227,19 +326,22 @@ class Run:
 
     def event(self, args):
         status = parse(args)
-        if status and 'estimate' in args:
+        estimate_error = None
+        if status and args.get('estimate', {}) != {}:
             try:
-                if status != 'active':
-                    raise ValueError('Estimates require progress.')
+                if status not in ('active', 'waiting'):
+                    raise ValueError('Estimates require progress, continue or waiting.')
                 action = 'budget_adjust' if self.data.get('working') else 'budget_request'
                 estimate(self.data, action, args['estimate'])
                 self.until = self.data['steps']
-            except ValueError:
-                status = None
+            except ValueError as exc:
+                estimate_error = str(exc)
+                if status not in ('active', 'waiting'):
+                    status = None
         if status is None:
             self.status = 'paused'
             self.data['reason'] = 'protocol_invalid'
-            self.event_stop = 'Invalid task event. Check /go status.'
+            self.event_stop = estimate_error or 'Invalid task event. Check /go status.'
         else:
             self.data['progress'] = args['summary']
             self.data['next_action'] = args['next_action']
@@ -247,10 +349,17 @@ class Run:
                 self.status = status
                 self.data['reason'] = args['event'] if status != 'reported' else None
                 self.event_stop = args['summary']
+                if status == 'waiting':
+                    self.data['choices'] = args.get('choices', [])
+                    self.event_stop = question(self.data)
+                    if estimate_error:
+                        self.event_stop += f'\nEstimate ignored: {estimate_error}'
         self.persist()
         if self.event_stop:
             return self.event_stop
         label = working_label(self.data) or 'Progress recorded.'
+        if estimate_error:
+            label += f' Estimate ignored: {estimate_error}'
         calls = self.data.get('estimated_calls')
         if calls is not None and calls <= 3:
             label += f' ~{calls} calls left; preserve progress and report before the limit.'
@@ -280,7 +389,9 @@ class Run:
         self.started = time.monotonic()
         self.tokens = self.usage(agent)
         self.baseline = agent.meta.copy()
+        self.first_call = True
         self.tools = agent.meta.get('tool_calls', 0)
+        self.data.pop('choices', None)
         self.data.pop('requested_source', None)
         if self.data['status'] == 'active':
             transition(self.data, 'interrupted')
@@ -315,6 +426,17 @@ class Run:
             self.data['reason'] = status
 
     def checkpoint(self, agent, usage):
+        size = getattr(agent, '_payload_bytes', None)
+        if size is not None:
+            self.data['payload_bytes'] = self.data.get('payload_bytes', 0) + size
+        self.data['first_delta_ms'] = getattr(agent, '_first_delta_ms', None)
+        self.data['last_call'] = dict(transport=getattr(agent, '_last_transport', 'unknown'),
+                                      mode=getattr(agent, '_input_mode', 'unknown'), payload_bytes=size)
+        if self.first_call and self.data['runs'] > 1:
+            self.data['resume_call'] = dict(ms=round((time.monotonic() - self.started) * 1000),
+                                            tokens=max(0, self.usage(agent) - self.tokens),
+                                            **self.data['last_call'])
+        self.first_call = False
         if not usage or not all(isinstance(usage.get(k), int) for k in ('input_tokens', 'output_tokens')):
             self.data['usage_unknown'] = True
         self.account(agent)
@@ -366,6 +488,7 @@ class Run:
         if d.get('usage_unknown') and (d['total_tokens'] or d['token_limit'] or d.get('max_usd')):
             reason = 'usage_unknown'
         forecast = max(self.context_used, d['tokens'] / max(1, d['steps']))
+        d['forecast_tokens'] = forecast
         if not reason and d['total_tokens'] and d['tokens'] + forecast > d['total_tokens']:
             reason = 'insufficient_budget_for_context'
         if d['token_limit'] and d['tokens'] - self.initial['tokens'] + forecast > d['token_limit']:
@@ -411,13 +534,44 @@ def compact(data):
             f" · context {data.get('context', '?')} · {int(data['seconds'])}s{soft}")
 
 
+DECISIONS = {
+    'accept-next': 'Accept report and start queued task', 'replace': 'Replace current task with queued task',
+    'discard-next': 'Discard queued task', 'start-next': 'Start queued task', 'confirm': 'Accept report',
+    'resume': 'Resume current task', 'cancel': 'Cancel current task', 'edit': 'Edit goal',
+    'budget': 'Adjust budget', 'history': 'Show history', 'answer': 'Write an answer',
+    'accept-source': 'Accept requested source',
+}
+
+
 def card(owner):
     try:
         data = owner.go_run.data.copy() if owner.go_run else load(owner.dir)
     except (ValueError, OSError):
         return {'title': 'Invalid task state', 'detail': 'Check /go recover or /go clear.', 'actions': []}
-    if not data or (data['status'] in TERMINAL and not data.get('pending')):
+    if not data or (data['status'] in TERMINAL and not data.get('pending') and not data.get('queue')):
         return None
     active = bool(owner.go_run or (getattr(owner, 'elsewhere', False) and data['status'] == 'active'))
-    return dict(title=compact(data), detail=describe(data, running=active),
-                actions=actions(data, active, owner.busy, exhausted(data)))
+    panel = dict(title=compact(data), detail=describe(data, running=active),
+                 actions=actions(data, active, owner.busy, exhausted(data)))
+    if not active and not owner.busy and data.get('queue'):
+        panel['labels'] = {}
+        for index, (identity, label) in enumerate(entries(data)):
+            panel['labels']['switch ' + identity] = 'Select ' + label
+            if index:
+                panel['labels']['prioritize ' + identity] = 'Move first: ' + label
+        panel['actions'].extend(panel['labels'])
+    if panel['actions'] and not active:
+        panel['decision'] = [data.get('run_id'), data['status'], data.get('pending')]
+        if data.get('queue'):
+            panel['decision'].append([data['id'], *[item['id'] for item in data['queue']]])
+        labels = panel.setdefault('labels', {})
+        limits = renewal(data)
+        if limits:
+            panel['actions'].insert(0, 'renew')
+            title = 'Renew AUTO and resume' if data['status'] == 'budget_limited' else 'Renew AUTO only'
+            labels['renew'] = (f"{title}: lifetime limits {limits['total_steps']} steps, "
+                               f"{limits['total_tokens']:,} tokens, {limits['total_seconds']}s")
+        labels.update({a: DECISIONS.get(a, a) for a in panel['actions'] if a not in labels})
+    if 'answer' in panel['actions']:
+        panel.update(choices=data.get('choices', []), question_id=data['run_id'], question=data['progress'])
+    return panel

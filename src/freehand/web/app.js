@@ -2763,24 +2763,31 @@ function drawTask(task) {
   const card = $("go-card");
   if (!card) return;
   card.hidden = !task;
-  if (!task) { card.open = false; return; }
+  if (!task) { card.open = false; delete card.dataset.question; return; }
+  if (task.decision) {
+    const key = JSON.stringify([view.session, ...task.decision]);
+    if (card.dataset.question !== key) card.open = true;
+    card.dataset.question = key;
+  }
   card.querySelector("summary").textContent = task.title;
   card.querySelector("div").textContent = task.detail;
   const session = view.session;
   const nav = card.querySelector("nav");
   nav.replaceChildren();
-  for (const action of task.actions) {
+  const options = (task.choices || []).map((label, i) => [`pick ${i + 1} ${task.question_id}`, label]);
+  for (const [action, label] of [...options, ...task.actions.map(a => [a, task.labels?.[a] || a])]) {
     const button = document.createElement("button");
     button.className = "chip";
     button.type = "button";
-    button.textContent = action;
+    button.textContent = label;
     button.onclick = async () => {
       if (view.session !== session || view.sending) return;
-      if (action === "edit" || action === "budget") {
+      if (["edit", "budget", "answer"].includes(action)) {
         if (input.value) { notice("Keep your draft or clear it before editing the task."); return; }
         setInput(`/go ${action} `); grow(); input.focus(); return;
       }
-      if (["replace", "cancel"].includes(action) && !window.confirm(`Confirm /go ${action}?`)) return;
+      if (["renew", "replace", "cancel", "discard-next", "accept-source"].includes(action) &&
+          !window.confirm(`Confirm ${label}?`)) return;
       view.sending = true;
       try {
         const result = await api(at("go"), {arg: action});

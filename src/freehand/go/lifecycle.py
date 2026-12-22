@@ -1,6 +1,6 @@
 """A task can be accepted by the user only after an explicit report."""
 TERMINAL = frozenset({'complete', 'cancelled'})
-WAITING = frozenset({'paused', 'reported', 'blocked', 'usage_limited', 'budget_limited',
+WAITING = frozenset({'waiting', 'paused', 'reported', 'blocked', 'usage_limited', 'budget_limited',
                      'context_limited', 'interrupted', 'failed'})
 STATUSES = WAITING | TERMINAL | {'active'}
 TRANSITIONS = {state: {'active', 'paused', 'cancelled'} for state in WAITING}
@@ -32,5 +32,5 @@ def actions(data, active, busy, limited):
             result.append('accept-next')
         result.extend(['replace', 'discard-next'])
     if not limited and not data.get('usage_unknown'):
-        result.append('resume')
+        result.append('answer' if data['status'] == 'waiting' else 'resume')
     return result + ['edit', 'budget', 'history', 'cancel']

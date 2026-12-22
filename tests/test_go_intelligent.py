@@ -48,9 +48,11 @@ def test_manual_hybrid_and_persistence(tmp_path):
     assert 'working' not in go.new_task('different', d)
 
 
-@pytest.mark.parametrize('adaptive', [False, True])
-def test_same_calls_and_verified_result(tmp_path, adaptive):
-    extra = {'estimate': PLAN} if adaptive else {}
+@pytest.mark.parametrize('extra,expected', [
+    ({}, None), ({'estimate': PLAN}, PLAN), ({'choices': [], 'estimate': PLAN}, PLAN),
+    ({'choices': [], 'estimate': {}}, None), ({'estimate': dict(PLAN, steps=10**9)}, None),
+])
+def test_same_calls_and_verified_result(tmp_path, extra, expected):
     srv = FakeResponses([[call('task_event', 1, event='task.progress', summary='Checked', next_action='verify',
                                **extra)], [say('Verified\n[go:complete]')]])
     try:
@@ -58,7 +60,7 @@ def test_same_calls_and_verified_result(tmp_path, adaptive):
         launch(owner(a), 'verify')
         d = go.load(a.h)
         assert len(srv.requests) == d['steps'] == 2 and d['status'] == 'reported'
-        assert d.get('working') == (PLAN if adaptive else None)
+        assert d.get('working') == expected
     finally:
         srv.close()
 
@@ -119,3 +121,9 @@ def test_first_request_asks_model_to_manage_estimate(tmp_path, prefix, mode):
             assert 'your own working budget' not in instructions
     finally:
         srv.close()
+
+
+@pytest.mark.parametrize('choices', [['unexpected'], None, {}, ''])
+def test_progress_rejects_nonempty_or_mistyped_choices(choices):
+    from freehand.go.protocol import parse
+    assert parse(dict(event='task.progress', summary='Checked', next_action='verify', choices=choices)) is None
