@@ -486,3 +486,25 @@ def test_renew_only_preserves_independent_stop(app, status):
     assert saved['run_id'] == 'original' and saved['choices'] == ['A']
     assert saved['total_tokens'] == 1491132 and saved['tokens'] == 741132
     assert 'renew' not in go.card(app)['actions']
+
+
+def test_renewal_at_large_uptime_keeps_elapsed_time(app, monkeypatch):
+    from freehand.go import engine
+    monkeypatch.setattr(engine, 'time', SimpleNamespace(monotonic=lambda: 2**30))
+    d = go.new_task('verify')
+    d.update(status='budget_limited', reason='total_tokens', tokens=d['total_tokens'], steps=7, seconds=1000.00000001)
+    go.write_json(app.dir / '.state/go.json', d)
+    run = start(app, 'renew')
+    assert run.data['seconds'] == d['seconds'] == go.load(app.dir)['seconds']
+
+
+def test_legacy_window_roundoff_does_not_relax_other_limits():
+    from freehand.go.storage import validate
+    d = go.new_task('verify')
+    d.update(seconds=1160.6870000000085, window_start=dict(steps=0, tokens=0, seconds=1160.6870000000088))
+    assert validate(d)['seconds'] == d['window_start']['seconds']
+    for key in ('steps', 'tokens', 'seconds'):
+        bad = dict(d, window_start=d['window_start'].copy())
+        bad['window_start'][key] += 1
+        with pytest.raises(ValueError, match='Invalid budget window'):
+            validate(bad)

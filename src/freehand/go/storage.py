@@ -49,6 +49,10 @@ def validate(data):
         raise ValueError('Invalid task limits. Check /go recover or /go clear.')
     if 'window_start' in data:
         start = data['window_start']
+        # Older builds added uptime before subtracting it, losing precision at renewal.
+        seconds = start.get('seconds') if isinstance(start, dict) else None
+        if type(seconds) in (float, int) and 0 < seconds - data['seconds'] <= 1e-6:
+            data['seconds'] = seconds
         if (not isinstance(start, dict) or set(start) != set(DIMENSIONS)
                 or any(type(v) not in (int, float) or not 0 <= v <= data[k] for k, v in start.items())):
             raise ValueError('Invalid budget window.')

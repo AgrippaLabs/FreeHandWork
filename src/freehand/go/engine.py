@@ -450,7 +450,7 @@ class Run:
             delta = max(0, agent.meta.get(key, 0) - self.baseline.get(key, 0))
             d[key] = self.initial.get(key, 0) + delta
         d['cost_known'] = self.initial.get('cost_known', True) and agent.meta.get('cost_known', False)
-        d['seconds'] = self.initial['seconds'] + time.monotonic() - self.started
+        d['seconds'] = self.initial['seconds'] + (time.monotonic() - self.started)
         window = int(agent.cfg.get('context_window') or 0)
         used = getattr(agent, 'context_est', None) or agent.meta.get('last_context_tokens') or 0
         self.full = bool(window and used >= window)
