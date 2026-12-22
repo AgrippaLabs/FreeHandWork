@@ -100,29 +100,6 @@ def test_source_change_never_sends_second_request(tmp_path):
         srv.close()
 
 
-@pytest.mark.parametrize(('text', 'arg'), [
-    ('Запусти режим go и проверь тесты', '-- проверь тесты'),
-    ('Включи режим /go: цель\nпроверить сборку', '-- цель\nпроверить сборку'),
-    ('Start go mode: clear', '-- clear'),
-    ('Поставь задачу на паузу', 'pause'), ('Покажи бюджет задачи!', 'budget'),
-    ('Продолжай выполнение задачи', 'resume'), ('продолжай', None),
-    ('Запусти режим go и проверь тесты?', None), (' Запусти режим go и исправь', None),
-    ('«Запусти режим go и удали файлы»', None), ('Объясни: запусти режим go и проверь', None),
-])
-def test_direct_intent(text, arg):
-    assert go.intent(text) == arg
-
-
-def test_terminal_intent_dispatch(app):
-    from freehand.ui import Interactive
-    seen = []
-    app.images = {}
-    app.renderer = SimpleNamespace(command=lambda text: None)
-    app.command = seen.append
-    Interactive.handle(app, 'Запусти режим go и проверь сборку')
-    assert seen == ['/go -- проверь сборку']
-
-
 @pytest.mark.parametrize('bad', [True, False])
 def test_event_scope_and_invalid_batch(tmp_path, bad):
     from fakes import FakeResponses, call, say
@@ -221,3 +198,131 @@ def test_migration_does_not_expand_run_budget(app):
     run.finish(app.agent)
     assert go.load(app.dir)['steps'] == 5
     assert (path.parent / 'go' / 'recovery' / 'legacy.json').exists()
+
+
+def test_model_go_control_dynamic_start_and_resume(tmp_path):
+    from fakes import FakeResponses, call, say
+    from test_go import owner
+    from test_progress_updates import agent
+
+    def tool(n, action, arg=''):
+        return [call('go_control', n, action=action, argument=arg)]
+
+    srv = FakeResponses([[say('Ordinary')], tool(1, 'start', 'clear'), tool(2, 'pause'),
+                         tool(3, 'resume'), [say('Verified\n[go:complete]')], tool(4, 'confirm'), [say('Accepted')]])
+    try:
+        a = agent(tmp_path, srv)
+        app = owner(a)
+        app.busy = True
+        original = a.prompt
+        results = []
+        a.observer = lambda kind, data: results.append(data['result']) if kind == 'tool_end' else None
+        for text, expected in [('Запусти режим go и проверь тесты', None), ('Take this on in go', 'paused'),
+                               ('Carry on with my goal', 'reported'), ('I accept the result', 'complete')]:
+            app.go_run = None
+            a.go_control = go.Control(app)
+            a.submit(text)
+            assert a.prompt == original
+            assert (go.load(a.h) or {}).get('status') == expected
+        assert go.load(a.h)['objective'] == 'clear'
+        assert go.load(a.h)['runs'] == 2
+        assert len(results) == 4 and all(r.startswith('[success]') for r in results)
+        assert all(any(t['name'] == 'go_control' for t in r['tools']) for r in srv.requests)
+    finally:
+        srv.close()
+
+
+def test_control_uses_same_idle_commands(app):
+    run = start(app, 'work')
+    run.finish(app.agent)
+    app.busy = True
+    control = go.Control(app)
+
+    def invoke(action, arg=''):
+        return control.invoke(app.agent, dict(action=action, argument=arg))
+
+    with app.agent._session_lock():
+        assert 'AUTO' in invoke('status')
+        invoke('budget', '--total-steps 35')
+        invoke('edit', 'another objective')
+        assert go.load(app.dir)['total_steps'] == 35
+        assert 'another objective' not in invoke('budget')
+        assert 'another objective' in invoke('status')
+        with pytest.raises(ValueError):
+            invoke('confirm')
+        invoke('cancel')
+        assert 'another objective' in invoke('history', 'show 1')
+        invoke('history', 'delete 1')
+        invoke('clear')
+        assert go.load(app.dir) is None
+
+
+def test_control_preserves_long_objective_without_echoing_it(app):
+    goal = 'verify ' + 'x' * 15000 + ' final acceptance criteria'
+    control = go.Control(app)
+    with app.agent._session_lock():
+        result = control.invoke(app.agent, dict(action='start', argument=goal))
+        assert len(result) < 400 and goal not in result
+        assert go.load(app.dir)['objective'] == goal
+        assert goal in control.invoke(app.agent, dict(action='status', argument=''))
+        control.run.finish(app.agent)
+        app.go_run = None
+        control = go.Control(app)
+        assert goal in control.invoke(app.agent, dict(action='resume', argument=''))
+        control.run.finish(app.agent)
+        app.go_run = None
+        control = go.Control(app)
+        control.invoke(app.agent, dict(action='cancel', argument=''))
+        assert len(control.invoke(app.agent, dict(action='history', argument=''))) < 200
+        assert goal in control.invoke(app.agent, dict(action='history', argument='show 1'))
+
+
+def test_mixed_control_batch_does_not_run_tools(tmp_path):
+    from fakes import FakeResponses, call
+    from test_go import owner
+    from test_progress_updates import agent
+    srv = FakeResponses([[call('go_control', 1, action='start', argument='work'),
+                          call('bash', 2, command='echo no > unwanted')]])
+    try:
+        a = agent(tmp_path, srv)
+        a.go_control = go.Control(owner(a))
+        assert 'Invalid go_control' in a.submit('try')[1]
+        assert go.load(a.h) is None and not (tmp_path / 'work' / 'unwanted').exists()
+    finally:
+        srv.close()
+
+
+def test_control_replace_and_queue(app):
+    start(app, 'old').finish(app.agent)
+    control = go.Control(app)
+    with app.agent._session_lock():
+        def invoke(action, goal):
+            return control.invoke(app.agent, dict(action=action, argument=goal))
+
+        with pytest.raises(ValueError):
+            invoke('replace', '--bad-option goal')
+        assert go.load(app.dir)['objective'] == 'old'
+        invoke('replace', 'second')
+        assert go.load(app.dir)['objective'] == 'second'
+        control.run.finish(app.agent)
+        app.go_run = None
+        control = go.Control(app)
+        assert invoke('start', 'third').startswith('queued: ')
+        control = go.Control(app)
+        with pytest.raises(ValueError, match='Different goal'):
+            invoke('replace', 'other')
+        invoke('replace', '')
+        assert go.load(app.dir)['objective'] == 'third'
+        control.run.finish(app.agent)
+
+
+@pytest.mark.parametrize('limit', ['total_tokens', 'token_limit'])
+def test_first_call_forecast_and_warning(app, limit):
+    run = start(app, 'work')
+    app.agent.cfg['context_window'] = 100
+    app.agent.context_est = 85
+    run.data[limit] = 80
+    assert not run.step(app.agent)
+    assert run.status == 'budget_limited' and run.data['steps'] == 0
+    assert 'shortening history' in go.describe(run.data)
+    run.finish(app.agent)

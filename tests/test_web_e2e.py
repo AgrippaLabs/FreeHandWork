@@ -1169,7 +1169,8 @@ def test_web_e2e_the_opening_animation_ends_as_the_sidebar_logo_and_plays_once_p
 
 
 def test_web_e2e_go_direct_request_and_local_confirmation(tmp_path, isolated_home, chrome_page):
-    srv = FakeResponses([[say("Verified\n[go:complete]")]])
+    srv = FakeResponses([[call("go_control", 1, action="start", argument="check build")],
+                         [say("Verified\n[go:complete]")]])
     httpd = _serve_page(tmp_path, srv, chrome_page)
     try:
         _type(chrome_page, 'Запусти режим go и проверь сборку')
@@ -1182,7 +1183,7 @@ def test_web_e2e_go_direct_request_and_local_confirmation(tmp_path, isolated_hom
         chrome_page.eval("document.querySelector('#go-card summary').click()")
         chrome_page.eval("document.querySelector('#go-card button').click()")
         chrome_page.wait_for("document.querySelector('#go-card').hidden && !view.sending")
-        assert len(srv.requests) == 1
+        assert len(srv.requests) == 2
     finally:
         httpd.shutdown()
         httpd.server_close()

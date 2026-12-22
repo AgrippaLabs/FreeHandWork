@@ -1070,7 +1070,8 @@ class Renderer:
             self.output_lines(body, "" if self.live or ok else status)
             self.last_output = (head, result)
         else:
-            self.result(name, args, False, result.splitlines()[:3])
+            ok = name == 'go_control' and result.startswith(('[success]', '[queued]', '[blocked]'))
+            self.result(name, args, ok, result.splitlines()[:3])
 
     def end_group(self) -> None:
         """The run of commands is over: it becomes its summary line (printed now where it could not be drawn live)."""
@@ -1907,8 +1908,6 @@ class Interactive:
     def handle(self, text: str) -> str | None:
         stripped = text.strip()
         literal = bool(text[:1].isspace())
-        if not self.images and (action := go.intent(text)):
-            stripped = '/go ' + action
         if not literal and stripped.startswith("!"):
             self.shell(stripped)
             return None
@@ -2163,11 +2162,14 @@ class Interactive:
 
         try:
             try:
+                self.agent.go_control = go.Control(self)
                 task = self.go_run
                 options = {"task": task} if task is not None else {}
                 status, summary = self.agent.submit(text, [p for p in parts if p], clear_cancel=False,
                                                     on_cancel=stopped, **options)
             finally:
+                task = self.go_run
+                self.agent.go_control = None
                 self.go_run = None
         except (Cancelled, KeyboardInterrupt):
             self.agent.tools_gate = None
