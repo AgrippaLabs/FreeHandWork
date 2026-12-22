@@ -166,3 +166,26 @@ def test_replay_keeps_long_replies_and_pasted_context_tags(tmp_path):
     r = ui.Renderer(Console(file=buf, width=100))
     r.replay(cut)
     assert "not kept in the log" in buf.getvalue()
+
+
+@pytest.mark.parametrize('keys,expected', [('\x1b[B\r', 'Second'), ('own answer\r', 'own answer'),
+                                          ('\x1b', None), ('\x1b[A\r', 'Last')])
+def test_waiting_panel_keyboard(keys, expected):
+    with create_pipe_input() as inp:
+        inp.send_text(keys)
+        assert tui.ask('Question', choices=('First', 'Second', 'Last'), style=STYLE,
+                       input=inp, output=DummyOutput()) == expected
+
+
+def test_waiting_wakes_idle_composer_without_losing_draft():
+    from types import SimpleNamespace
+
+    exits = []
+    app = SimpleNamespace(is_running=True, is_done=False, exit=lambda result: exits.append(result))
+    prompt = SimpleNamespace(buffer=SimpleNamespace(text='unfinished draft'))
+    owner = SimpleNamespace(check_question=True, busy=True, prompt=prompt, prefill='')
+    ui.Interactive.wake_question(owner, app)
+    assert not exits
+    owner.busy = False
+    ui.Interactive.wake_question(owner, app)
+    assert exits == [''] and owner.prefill == 'unfinished draft'

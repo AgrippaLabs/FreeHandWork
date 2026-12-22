@@ -1180,7 +1180,7 @@ def test_web_e2e_go_direct_request_and_local_confirmation(tmp_path, isolated_hom
         assert 'AUTO' in chrome_page.eval("document.querySelector('#go-card summary').textContent")
         chrome_page.call('Page.reload')
         chrome_page.wait_for("typeof view !== 'undefined' && " + ready)
-        chrome_page.eval("document.querySelector('#go-card summary').click()")
+        assert chrome_page.eval("document.querySelector('#go-card').open")
         chrome_page.eval("document.querySelector('#go-card button').click()")
         chrome_page.wait_for("document.querySelector('#go-card').hidden && !view.sending")
         assert len(srv.requests) == 2

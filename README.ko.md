@@ -5,19 +5,15 @@
 
 ![FreeHandWork](docs/assets/fhw.svg)
 
-**[안정 버전 다운로드 (ZIP)](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
-
-[0.1.6 · Windows Community Preview](docs/releases/0.1.6-fhw.1.md)
-
-[`/go` · Task mode](docs/go.md)
-
-[업데이트 및 롤백 · Windows CLI](docs/updates.md)
-
 **WSL이나 Git Bash 없이 Windows에서 PowerShell을 사용하는 독립 커뮤니티 포크입니다.**
 
 [Microsoft FreeHand](https://github.com/microsoft/FreeHand) · Windows: PowerShell · Linux / macOS: Bash
 
 ConPTY 웹 터미널, 유니코드 입력과 Job Objects 기반 프로세스 관리.
+
+**[안정 버전 다운로드 (ZIP)](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
+
+[v0.1.6-fhw.4 · Windows Community Preview](docs/releases/0.1.6-fhw.4.md)
 
 > ZIP 또는 관리형 설치 중 하나를 선택하세요. WinGet 설치에 동의하면 `y`, 취소하려면 Enter를 누르세요.
 
@@ -49,6 +45,26 @@ Microsoft 공식 배포판이 아닙니다. PyPI의 freehand-ai는 원본 프로
 
 [설치 및 제거](docs/windows.md) · [설계](docs/fhw.md) · [로컬 검증 (Windows 10)](docs/windows10-validation.md) ·
 [Desktop (Node 22.12+)](desktop/README.md) · [MIT](LICENSE)
+
+## `/go 2.2` · Intelligent AUTO
+
+`/go 빌드를 확인해 줘`
+
+<table>
+<tr>
+<td width="50%"><strong>작업 선택</strong><br><code>/go queue</code></td>
+<td width="50%"><strong>질문에 답하기</strong><br><code>/go answer …</code></td>
+</tr>
+<tr>
+<td width="50%"><strong>한도 설정</strong><br><code>/go budget</code></td>
+<td width="50%"><strong>결과 검토</strong><br><code>/go status</code></td>
+</tr>
+</table>
+
+개발 브랜치입니다. 작업 시작 또는 재개 시 비용이 발생할 수 있습니다.
+[안내서](docs/go.md) · `/go pause` · `/go resume` · `/go renew`
+
+[업데이트 및 롤백 · Windows CLI](docs/updates.md)
 
 ## 업데이트와 롤백
 

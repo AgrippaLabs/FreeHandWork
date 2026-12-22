@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 from prompt_toolkit.data_structures import Size
 from prompt_toolkit.history import InMemoryHistory
-from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.input import DummyInput, create_pipe_input
 from prompt_toolkit.output import DummyOutput
 from prompt_toolkit.output.plain_text import PlainTextOutput
 from prompt_toolkit.utils import get_cwidth
@@ -268,12 +268,12 @@ def test_the_activity_line_names_the_running_command_and_times_it(tmp_path, monk
 
 
 # ---- the input area ---------------------------------------------------------------------------------------------- #
-def input_area(columns, footer, busy=False, commands=None):
+def input_area(columns, footer, busy=False, commands=None, *, source=None):
     host = SimpleNamespace(busy=busy, palette=DARK, footer_parts=lambda: footer, activity=lambda: [],
                            interrupt=lambda: None, on_paste=lambda d: d, paste_image=lambda: None,
                            expand_last=lambda: None)
     return tui.InputArea(host, commands=commands or {}, files=None, history=InMemoryHistory(),
-                         style=style.pt_style(DARK), input=create_pipe_input().__enter__(), output=Sized(columns))
+                         style=style.pt_style(DARK), input=source or DummyInput(), output=Sized(columns))
 
 
 def test_the_footer_gives_up_the_least_important_first_as_the_terminal_narrows():
@@ -762,3 +762,31 @@ def test_a_link_in_a_reply_reads_as_its_words_and_address_not_as_escape_codes():
     c.print("[link=https://x.example]linked[/link] words")                 # a hyperlink from anywhere else
     shown = ["".join(t for _, t in log._parse(line)).rstrip() for line in log.lines if line.strip()]
     assert shown == ["See the docs (https://example.com/docs) now.", "linked words"]
+
+
+def test_cursor_movement_invalidates_slash_completion():
+    area = input_area(100, ("model", None, ""), commands={"/diff": "Show changes"})
+    area.buffer.insert_text("/di")
+    assert area.menu_visible()
+    for pos in (0, 1, 2):
+        area.buffer.cursor_position = pos
+        assert not area.menu_visible()
+        assert area._accept_menu() == "" and area.buffer.text == "/di"
+    area.buffer.cursor_position = 3
+    assert area.menu_visible() and area._accept_menu() == "/diff"
+    assert area.buffer.text == "/diff"
+    area.skills = ["/diff"]
+    area.buffer.reset()
+    area.buffer.insert_text("  /di")
+    assert area.menu_visible()
+    area.buffer.cursor_position = 2
+    assert not area.menu_visible() and area._accept_menu() == ""
+    assert area.buffer.text == "  /di"
+
+
+def test_enter_and_tab_after_home_do_not_accept_stale_command():
+    for key in ("", "\t"):
+        with create_pipe_input() as pipe:
+            area = input_area(100, ("model", None, ""), commands={"/diff": "Show changes"}, source=pipe)
+            pipe.send_text("/di\x1b[H" + key + "\r")
+            assert area.read().strip() == "/di"

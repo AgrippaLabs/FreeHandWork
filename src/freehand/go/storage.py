@@ -18,7 +18,10 @@ def load(directory: Path) -> dict[str, Any] | None:
 
 
 def validate(data):
-    if (not isinstance(data, dict) or not isinstance(data.get("objective"), str) or not isinstance(data.get("id"), str)
+    from .protocol import valid_choices
+    if (not isinstance(data, dict) or not valid_choices(data.get("choices", []))
+            or (data.get('status') == 'waiting' and not (data.get('progress') and data.get('run_id')))
+            or not isinstance(data.get("objective"), str) or not isinstance(data.get("id"), str)
             or not isinstance(data.get("status"), str) or data["status"] not in STATUSES
             or not all(isinstance(data.get(k), int) for k in ("steps", "tokens"))
             or not isinstance(data.get("seconds"), (int, float))
@@ -44,6 +47,18 @@ def validate(data):
             or (not data.get('migrated') and not all(data[k] for k in
                                                      ('total_steps', 'total_seconds', 'total_tokens')))):
         raise ValueError('Invalid task limits. Check /go recover or /go clear.')
+    if 'window_start' in data:
+        start = data['window_start']
+        # Older builds added uptime before subtracting it, losing precision at renewal.
+        seconds = start.get('seconds') if isinstance(start, dict) else None
+        if type(seconds) in (float, int) and 0 < seconds - data['seconds'] <= 1e-6:
+            data['seconds'] = seconds
+        if (not isinstance(start, dict) or set(start) != set(DIMENSIONS)
+                or any(type(v) not in (int, float) or not 0 <= v <= data[k] for k, v in start.items())):
+            raise ValueError('Invalid budget window.')
+    forecast = data.get('forecast_tokens', 0)
+    if type(forecast) not in (int, float) or not math.isfinite(forecast) or forecast < 0:
+        raise ValueError('Invalid token forecast.')
     if 'working' in data:
         w = data['working']
         if (not isinstance(w, dict) or set(w) != set(DIMENSIONS) | {'reserve_percent'}
@@ -53,6 +68,20 @@ def validate(data):
     if (type(data.get('estimate_updates', 0)) is not int or not isinstance(data.get('estimate_log', []), list)
             or len(data.get('estimate_log', [])) > 8):
         raise ValueError('Invalid budget history.')
+    queue = data.get('queue', [])
+    if not isinstance(queue, list):
+        raise ValueError('Invalid task queue.')
+    seen = {data['id']}
+    for item in queue:
+        if not isinstance(item, dict) or any(k in item for k in ('queue', 'pending')):
+            raise ValueError('Invalid nested task.')
+        validate(item)
+        if (item['id'] in seen or item['status'] in ('active', 'complete', 'cancelled')
+                or ('queued_goal' in item and not isinstance(item['queued_goal'], str))):
+            raise ValueError('Invalid queued task.')
+        seen.add(item['id'])
+    if queue and queue[0].get('queued_goal') != data.get('pending'):
+        raise ValueError('Inconsistent next task.')
     return data
 
 

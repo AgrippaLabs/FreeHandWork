@@ -4,7 +4,7 @@ import time
 import uuid
 
 HELP = ('/go [--profile economy|balanced|extended] [--budget auto|manual|hybrid] <task> | '
-        'status, pause, resume, confirm, cancel, edit, budget, history, clear, help · '
+        'status, pause, resume, answer <text>, pick N, confirm, cancel, edit, budget, history, clear, help · '
         '--steps N --tokens N --total-steps N --total-tokens N --time 2h --max-usd 5.00')
 PROFILES = {'economy': (5, 40, 150000, 1800), 'balanced': (10, 120, 750000, 7200),
             'extended': (20, 300, 3000000, 21600)}
@@ -117,6 +117,11 @@ def exhausted(d):
     return None
 
 
+def window_size(d, counter, limit):
+    start = d.get('window_start', {}).get(counter, 0)
+    return d[limit] - start
+
+
 def grant(d):
     width = PROFILES[d['profile']][0]
     w = d.get('working') if d['mode'] != 'manual' else None
@@ -136,9 +141,10 @@ def grant(d):
         avg = d[key] / max(1, d['steps'])
         if avg:
             width = min(width, max(1, int(left / avg)))
-        if left <= d[limit] * d.get('reserve_percent', 10) / 100:
+        size = window_size(d, key, limit)
+        if left <= size * d.get('reserve_percent', 10) / 100:
             return 1
-        if left <= d[limit] * .30:
+        if left <= size * .30:
             width = min(width, 3)
     return width
 
@@ -146,8 +152,9 @@ def grant(d):
 def reserve(d):
     if d['mode'] == 'manual':
         return False
-    fraction = 1 - d.get('reserve_percent', 10) / 100
-    return any(d.get(limit) and d.get(key, 0) >= d[limit] * fraction for key, limit in
+    fraction = d.get('reserve_percent', 10) / 100
+    return any(d.get(limit) and d[limit] - d.get(key, 0) <= window_size(d, key, limit) * fraction
+               for key, limit in
                [('steps', 'total_steps'), ('tokens', 'total_tokens'), ('seconds', 'total_seconds'),
                 ('cost_usd', 'max_usd')])
 
@@ -201,3 +208,29 @@ def remaining_calls(data, context):
         return None
     cost = max(context, data['tokens'] / max(1, data['steps']))
     return max(0, int((data['total_tokens'] - data['tokens']) / cost))
+
+
+def renewal(d):
+    """Quote a fresh profile window without moving explicit lifetime ceilings."""
+    from .lifecycle import WAITING
+    if (d['status'] not in WAITING or d['mode'] == 'manual' or d.get('usage_unknown')
+            or exhausted(d) == 'cost_limit'):
+        return None
+    forecast = max(d.get('forecast_tokens', 0), d['tokens'] / max(1, d['steps']))
+    if not exhausted(d) and (not d['total_tokens'] or d['tokens'] + forecast <= d['total_tokens']):
+        return None
+    limits = {}
+    for (counter, key), amount in zip(DIMENSIONS.items(), PROFILES[d['profile']][1:]):
+        cap = d[key]
+        if cap is None:
+            return None
+        if not d.get('custom_' + key):
+            cap = min(10**9, int(d[counter]) + amount)
+        if cap <= d[counter]:
+            return None
+        limits[key] = cap
+    if d['tokens'] + forecast > limits['total_tokens']:
+        return None
+    if not any(value > d[key] for key, value in limits.items()):
+        return None
+    return limits

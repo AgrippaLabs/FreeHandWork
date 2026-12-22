@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import threading
 
+import pytest
+
 from fake_ws import FakeResponsesWS
 from fakes import call, load_runtime, make_session, say, transcript
 
@@ -102,3 +104,65 @@ def test_image_messages_wait_whole_and_later_text_does_not_overtake_them(tmp_pat
     agent.queue_message("withdraw", [image])
     assert agent.unqueue("withdraw")  # an image was never handed to the live transport
     assert agent.take_pending() == []
+
+
+@pytest.mark.parametrize('code', ['previous_response_not_found', 'unsupported_parameter'])
+def test_incremental_replay_and_expiry(monkeypatch, code):
+    from types import SimpleNamespace
+    from freehand.runtime import providers
+    sent = []
+    sockets = []
+    output = {'type': 'message', 'role': 'assistant', 'content': []}
+
+    class Socket:
+        sock = None
+
+        def __init__(self, *args, **kwargs):
+            sockets.append(self)
+
+        def send_json(self, request):
+            sent.append(request)
+
+        def recv_json(self):
+            if len(sent) == 3:
+                return {'type': 'error', 'error': {'code': code, 'param': 'previous_response_id'}}
+            return {'type': 'response.completed', 'response': {'id': 'r', 'output': [dict(output, status='completed')]}}
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(providers._wsclient(), 'WebSocket', Socket)
+    provider = providers.Responses()
+    agent = SimpleNamespace(cfg=dict(api_base='https://localhost', persistent_ws=True, incremental_input=True,
+                                     prompt_cache_key=False), meta={}, _on_stream=lambda *a: None,
+                            sending=lambda *a: None, _check_cancel=lambda: None)
+    body = dict(store=False, input=[{'text': 'word ' * 100000}])
+    monkeypatch.setattr(provider, 'body', lambda *args: body)
+    monkeypatch.setattr(provider, 'steerable', lambda a: True)
+
+    def send():
+        provider.send(agent, None, 'test')
+        body['input'] = body['input'] + [output, {'text': 'next'}]
+
+    send()
+    send()
+    assert agent._input_mode == 'incremental'
+    assert len(sockets) == 1 and sent[1]['input'] == [{'text': 'next'}]
+    full = dict(sent[0], input=body['input'][:-2])
+    assert sent[0]['input'] + [output] + sent[1]['input'] == full['input']
+    assert all(request['store'] is False for request in sent)
+    print('full / delta JSON bytes:', len(json.dumps(full).encode()), len(json.dumps(sent[1]).encode()))
+    assert len(json.dumps(sent[1])) < len(json.dumps(full)) / 1000
+    send()
+    assert agent._input_mode == 'replay'
+    assert len(sockets) == 2 and len(sent[3]['input']) == 5 and 'previous_response_id' not in sent[3]
+    send()
+    assert ('previous_response_id' in sent[-1]) == (code == 'previous_response_not_found')
+    body['input'][0] = {'text': 'edited'}
+    send()
+    assert agent._input_mode == 'reused-full'
+    assert 'previous_response_id' not in sent[-1]
+    agent._idle_response.expire()
+    send()
+    assert len(sockets) == 3 and 'previous_response_id' not in sent[-1]
+    agent._idle_response.expire()

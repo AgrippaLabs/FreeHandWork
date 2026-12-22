@@ -210,6 +210,33 @@ IMAGE_REMOVED = "[harness] an attached image was removed because the API rejecte
 
 
 # ----------------------------------------------------------------------------------------------------------------- #
+def _digest(value: Any) -> bytes:
+    return hashlib.sha256(json.dumps(value, separators=(',', ':')).encode()).digest()
+
+
+class _IdleResponse:
+    """One single-use lease per agent. Never retain credentials or a second transcript."""
+
+    def __init__(self, ws, key, prefix, response_id):
+        self.ws, self.key, self.response_id = ws, key, response_id
+        self.count, self.digest = len(prefix), _digest(prefix)
+        self.lock = threading.Lock()
+        self.timer = threading.Timer(60, self.expire)
+        self.timer.daemon = True
+        self.timer.start()
+
+    def take(self):
+        with self.lock:
+            self.timer.cancel()
+            ws, self.ws = self.ws, None
+            return ws
+
+    def expire(self):
+        ws = self.take()
+        if ws is not None:
+            ws.close()
+
+
 class Responses:
     """OpenAI Responses API (also the ChatGPT sign-in route). The transcript is the `input` item list."""
 
@@ -308,10 +335,13 @@ class Responses:
         return [it for it in items if not (isinstance(it, dict) and it.get("type") == "reasoning"
                                            and not it.get("encrypted_content"))]
 
+    def _wire_items(self, items):
+        return [{k: v for k, v in it.items() if k != "id"} if it.get("type") in self.UNSENT_ID and "id" in it else it
+                for it in self.sendable(items)]
+
     def body(self, agent: Any, plan: bool) -> dict[str, Any]:
         cfg = agent.cfg
-        items = [{k: v for k, v in it.items() if k != "id"} if it.get("type") in self.UNSENT_ID and "id" in it else it
-                 for it in self.sendable(imagefiles.outgoing(agent, self.name))]
+        items = self._wire_items(imagefiles.outgoing(agent, self.name))
         effort = cfg.get("reasoning_effort") or "medium"
         body: dict[str, Any] = {
             "model": deployment(cfg["model"], cfg.get("accounts")), "instructions": agent.prompt, "input": items, "tools": agent.tools,
@@ -344,8 +374,24 @@ class Responses:
         agent.sending(body, "input")
         if self.steerable(agent):
             ws = _wsclient()
+            agent._sent_previous = False
+            agent._input_mode = 'full'
             try:
-                return self.send_ws(agent, url, headers, body)
+                try:
+                    return self.send_ws(agent, url, headers, body)
+                except StreamFailure as exc:
+                    if not agent._sent_previous:
+                        raise
+                    if exc.code in ('unsupported_parameter', 'unknown_parameter'):
+                        if (json.loads(exc.body).get('error') or {}).get('param') != 'previous_response_id':
+                            raise
+                        agent._incremental_off = True
+                    elif exc.code != 'previous_response_not_found':
+                        raise
+                    agent._check_cancel()
+                    agent._input_mode = 'replay'
+                    # No generation started. A new connection cannot reuse the rejected response ID.
+                    return self.send_ws(agent, url, headers, body)
             except ws.HandshakeError as exc:
                 if exc.status in (401, 429) or exc.status >= 500:
                     raise HTTPStatusError(exc.status, exc.body, _retry_after(exc.headers)) from None
@@ -388,12 +434,32 @@ class Responses:
         ws_mod = _wsclient()
         with _SocketTracker(agent) as tracker:
             agent._last_transport = "websocket"
-            ws = ws_mod.WebSocket("ws" + url[len("http"):] if url.startswith("http") else url, headers,
+            reuse = agent.cfg.get('persistent_ws') is True and body.get('store') is False
+            delta = (reuse and agent.cfg.get('incremental_input') is True
+                     and not getattr(agent, '_incremental_off', False))
+            key = _digest([url, headers, agent.meta.get('session_id'),
+                           {k: v for k, v in body.items() if k != 'input'}]) if reuse else None
+            idle = getattr(agent, '_idle_response', None)
+            agent._idle_response = None
+            ws = idle.take() if idle else None
+            if ws is not None and (not reuse or idle.key != key):
+                ws.close()
+                ws = None
+            previous = None
+            if ws is not None:
+                agent._input_mode = 'reused-full'
+                tracker.track(ws.sock)
+                if (delta and idle.response_id and len(body['input']) > idle.count
+                        and _digest(body['input'][:idle.count]) == idle.digest):
+                    previous = idle.response_id
+            ws = ws or ws_mod.WebSocket("ws" + url[len("http"):] if url.startswith("http") else url, headers,
                                   timeout=response_timeout(agent), on_socket=tracker.track,
                                   check_cancel=getattr(agent, "_check_cancel", None))
             agent._response_started = True
             request = {k: v for k, v in body.items() if k not in ("stream", "background")}
             request["type"] = "response.create"
+            if previous:
+                request.update(previous_response_id=previous, input=body['input'][idle.count:])
             lock = threading.Lock()
             state: dict[str, Any] = {"current": None, "pending": [], "accepted": [], "early": [], "open": True}
 
@@ -423,7 +489,13 @@ class Responses:
             watch = _StallWatch(tracker, stall_timeout(agent))     # recv_json answers pings without returning
             try:
                 agent._steer = steer                          # before the request: a message typed at once is not lost
+                if previous:
+                    agent._input_mode = 'incremental'
+                agent._sent_previous = bool(previous)
                 ws.send_json(request)
+                size = getattr(ws, 'last_payload_bytes', None)
+                if size is not None:
+                    agent._payload_bytes = (getattr(agent, '_payload_bytes', None) or 0) + size
                 watch.start()
                 while True:
                     try:
@@ -436,6 +508,8 @@ class Responses:
                     if not isinstance(d, dict):
                         continue
                     kind = str(d.get("type") or "")
+                    if kind not in ('error', 'response.failed'):
+                        agent._sent_previous = False
                     ended = False
                     if kind == "response.steer.accepted":
                         with lock:
@@ -488,7 +562,15 @@ class Responses:
                     state["open"] = False
                 agent._steer = None
                 agent._resp = None
-                ws.close()
+                if (reuse and last and not streaming and not consumed and not state['pending']
+                        and not state['accepted'] and not tracker.aborted and kind == 'response.completed'):
+                    # Compare the same representation as a full replay, never raw server metadata.
+                    kept, _, _ = self.digest({'output': output}, agent.cfg.get('keep_reasoning_items', True))
+                    wire = self._wire_items(kept)
+                    response_id = last.get('id') if delta and len(wire) == len(output) else None
+                    agent._idle_response = _IdleResponse(ws, key, body['input'] + wire, response_id)
+                else:
+                    ws.close()
         result = dict(last or {})
         result["output"] = output
         result["_steered"] = consumed
@@ -818,7 +900,9 @@ def _windows_response_lines(resp: Any, tracker: _SocketTracker, idle_timeout: fl
 
 def _post(agent: Any, url: str, headers: dict[str, str], body: dict[str, Any], read_stream: Any) -> dict[str, Any]:
     """POST a JSON body; read a stream when one was asked for (the ChatGPT route sends no Content-Type), else JSON."""
-    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST", headers=headers)
+    payload = json.dumps(body).encode("utf-8")
+    agent._payload_bytes = (getattr(agent, '_payload_bytes', None) or 0) + len(payload)
+    req = urllib.request.Request(url, data=payload, method="POST", headers=headers)
     if not req.has_header("User-agent"):
         req.add_header("User-Agent", agent.user_agent)
     try:

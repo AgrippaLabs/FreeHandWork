@@ -5,62 +5,6 @@
 
 ![FreeHandWork — Windows, PowerShell and ConPTY](docs/assets/fhw.svg)
 
-**[Download stable ZIP](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
-
-[v0.1.6-fhw.4 · Windows Community Preview](docs/releases/0.1.6-fhw.4.md)
-
-### `/go 2.1` · Intelligent AUTO
-
-Start a task in the terminal or Web with `/go Check the build and fix failing tests` or simply type:
-
-```text
-Запусти режим go и проверь сборку
-```
-
-New tasks use **AUTO / Balanced** (120 steps, 750,000 reported tokens, 2 hours of active work).
-Use `/go budget` or “Покажи бюджет задачи”, `/go pause`, `/go resume` and `/go confirm` after reviewing the result.
-Resuming may incur charges. [Profiles, direct requests and recovery](docs/go.md).
-
-**Intelligent AUTO** estimates steps, tokens and active time, reserving part of the budget for verification.
-The model can revise its estimate but cannot raise hard limits on its own. Ask “How much budget is left?”
-or “Pause this task”. Natural-language requests use the model and can incur charges. Use slash commands
-for direct local control.
-
-#### `/go` commands
-
-```text
-/go Check the build and fix errors
-/go --profile economy Review the documentation
-/go --budget manual --steps 12 --tokens 80000 Check the tests
-```
-
-| Command | Action |
-|---|---|
-| `/go` | Open the task menu in the terminal or show status |
-| `/go status` | Show the goal, usage and stop reason |
-| `/go budget` | Inspect limits and usage |
-| `/go budget auto economy` | Switch to the economy profile |
-| `/go budget --total-tokens 500000` | Set a cumulative ceiling, not an increment |
-| `/go pause` | Pause work without undoing changes |
-| `/go resume` | Continue with the remaining budget |
-| `/go edit <goal>` | Revise an idle task, then resume explicitly |
-| `/go confirm` | Accept a reported result without a model call |
-| `/go cancel` | Cancel an idle task and archive it |
-| `/go clear` | Remove task state and backups, not the chat |
-| `/go history` | List archived tasks |
-| `/go history show N` | Inspect entry N |
-| `/go history copy N` | Start or stage a copy of entry N |
-| `/go history delete N` | Delete archive entry N |
-| `/go recover` | Restore missing or damaged state from backup |
-| `/go accept-next` | Accept the report and start the staged goal |
-| `/go replace` | Cancel the old task and start the staged goal |
-| `/go start-next` | Start the staged goal after confirmation or cancellation |
-| `/go discard-next` | Drop only the staged goal |
-| `/go accept-source` | Accept a reviewed billing source change before resuming |
-| `/go help` | Show help |
-
----
-
 **A coding agent in your Windows terminal.** Explore a codebase, edit files and run tests in native PowerShell.
 No WSL, no Git Bash, no shell translation.
 
@@ -73,17 +17,9 @@ Same `freehand` command, compatible sessions, and the same model-driven workflow
 > **Source preview** for Windows 10 (1809+) and Windows 11. Locally tested on Windows 10.
 > This preview does not ship Desktop installers.
 
-## What changes on Windows
+**[Download stable ZIP](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
 
-| Area | Behavior |
-| --- | --- |
-| Shell | Prefer PowerShell 7 when eligible; fall back to built-in 5.1. No Bash translation. |
-| Processes | Job Objects track active commands. A normal exit can leave intentional background work running. |
-| Terminal | ConPTY backs the web terminal. The CLI handles Unicode paste and uses a text logo on limited fonts. |
-| Sessions | Atomic file replacement retries brief Windows file locks and preserves the previous file on failure. |
-
-The agent still decides which commands to run and what to keep in its context. FHW does not add a planner or a
-second agent. [Design, limits and reproducible checks](docs/fhw.md) · [Uninstall](docs/windows.md#install)
+[v0.1.6-fhw.4 · Windows Community Preview](docs/releases/0.1.6-fhw.4.md)
 
 <a id="start"></a>
 
@@ -139,6 +75,60 @@ Inside FreeHand, `!$PSVersionTable.PSVersion` checks the shell used for commands
 | Inspect available MCP commands | `freehand mcp --help` |
 | Start the editor protocol over stdio | `freehand acp` |
 
+## `/go 2.2` · Intelligent AUTO
+
+`/go Check the build`
+
+<table>
+<tr>
+<td width="50%"><strong>Choose a task</strong><br><code>/go queue</code></td>
+<td width="50%"><strong>Answer a question</strong><br><code>/go answer …</code></td>
+</tr>
+<tr>
+<td width="50%"><strong>Set limits</strong><br><code>/go budget</code></td>
+<td width="50%"><strong>Review the result</strong><br><code>/go status</code></td>
+</tr>
+</table>
+
+Development branch. Starting or resuming a task may incur charges.
+[Guide](docs/go.md) · `/go pause` · `/go resume` · `/go renew`
+
+<details>
+<summary><code>/go</code> commands</summary>
+
+```text
+/go Check the build and fix errors
+/go --profile economy Review the documentation
+/go --budget manual --steps 12 --tokens 80000 Check the tests
+```
+
+| Command | Action |
+|---|---|
+| `/go` | Open the task menu in the terminal or show status |
+| `/go status` | Show the goal, usage and stop reason |
+| `/go budget` | Inspect limits and usage |
+| `/go budget auto economy` | Switch to the economy profile |
+| `/go budget --total-tokens 500000` | Set a cumulative ceiling, not an increment |
+| `/go pause` | Pause work without undoing changes |
+| `/go resume` | Continue with the remaining budget |
+| `/go edit <goal>` | Revise an idle task, then resume explicitly |
+| `/go confirm` | Accept a reported result without a model call |
+| `/go cancel` | Cancel an idle task and archive it |
+| `/go clear` | Remove task state and backups, not the chat |
+| `/go history` | List archived tasks |
+| `/go history show N` | Inspect entry N |
+| `/go history copy N` | Start or stage a copy of entry N |
+| `/go history delete N` | Delete archive entry N |
+| `/go recover` | Restore missing or damaged state from backup |
+| `/go accept-next` | Accept the report and start the staged goal |
+| `/go replace` | Cancel the old task and start the staged goal |
+| `/go start-next` | Start the staged goal after confirmation or cancellation |
+| `/go discard-next` | Drop only the staged goal |
+| `/go accept-source` | Accept a reviewed billing source change before resuming |
+| `/go help` | Show help |
+
+</details>
+
 <a id="updates"></a>
 
 ## Install with updates
@@ -175,6 +165,18 @@ Rollback requires a previous build and does not restore user data. `build unmana
 
 From the original folder run `.\uninstall.ps1` for the checkout or `.\install-runtime.ps1 -RemoveFromPath`
 for managed installs. Session data is retained.
+
+## What changes on Windows
+
+| Area | Behavior |
+| --- | --- |
+| Shell | Prefer PowerShell 7 when eligible; fall back to built-in 5.1. No Bash translation. |
+| Processes | Job Objects track active commands. A normal exit can leave intentional background work running. |
+| Terminal | ConPTY backs the web terminal. The CLI handles Unicode paste and uses a text logo on limited fonts. |
+| Sessions | Atomic file replacement retries brief Windows file locks and preserves the previous file on failure. |
+
+The agent still decides which commands to run and what to keep in its context. FHW does not add a planner or a
+second agent. [Design, limits and reproducible checks](docs/fhw.md) · [Uninstall](docs/windows.md#install)
 
 ## Documentation
 

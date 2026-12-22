@@ -5,19 +5,15 @@
 
 ![FreeHandWork](docs/assets/fhw.svg)
 
-**[安定版をダウンロード (ZIP)](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
-
-[0.1.6 · Windows Community Preview](docs/releases/0.1.6-fhw.1.md)
-
-[`/go` · Task mode](docs/go.md)
-
-[更新とロールバック · Windows CLI](docs/updates.md)
-
 **Windows で PowerShell を使える独立したコミュニティ版です。WSL も Git Bash も不要です。**
 
 [Microsoft FreeHand](https://github.com/microsoft/FreeHand) · Windows: PowerShell · Linux / macOS: Bash
 
 Web 端末に ConPTY を採用し、Unicode 入力と Job Objects によるプロセス管理に対応。
+
+**[安定版をダウンロード (ZIP)](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
+
+[v0.1.6-fhw.4 · Windows Community Preview](docs/releases/0.1.6-fhw.4.md)
 
 > ZIP 版か更新対応版のどちらかを選択します。WinGet で不足分を導入する場合は `y`、中止は Enter です。
 
@@ -49,6 +45,26 @@ Microsoft の公式版ではありません。PyPI の freehand-ai は元のプ�
 
 [導入と削除](docs/windows.md) · [設計](docs/fhw.md) · [ローカル検証 (Windows 10)](docs/windows10-validation.md) ·
 [Desktop (Node 22.12+)](desktop/README.md) · [MIT](LICENSE)
+
+## `/go 2.2` · Intelligent AUTO
+
+`/go ビルドを確認して`
+
+<table>
+<tr>
+<td width="50%"><strong>タスクを選択</strong><br><code>/go queue</code></td>
+<td width="50%"><strong>質問に回答</strong><br><code>/go answer …</code></td>
+</tr>
+<tr>
+<td width="50%"><strong>上限を設定</strong><br><code>/go budget</code></td>
+<td width="50%"><strong>結果を確認</strong><br><code>/go status</code></td>
+</tr>
+</table>
+
+開発ブランチです。タスクの開始や再開には料金が発生する場合があります。
+[ガイド](docs/go.md) · `/go pause` · `/go resume` · `/go renew`
+
+[更新とロールバック · Windows CLI](docs/updates.md)
 
 ## 更新とロールバック
 

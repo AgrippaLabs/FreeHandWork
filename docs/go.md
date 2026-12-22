@@ -1,4 +1,4 @@
-# /go 2.1 — persistent tasks
+# /go 2.2 — persistent tasks
 
 Start a goal in the terminal, Web or Desktop. A goal can include acceptance criteria on additional lines.
 These defaults apply to new tasks. The model controls described below require a build with `go_control`.
@@ -9,6 +9,15 @@ These defaults apply to new tasks. The model controls described below require a 
 /go --total-tokens 500000 --time 30m Fix the build
 /go --budget manual --steps 12 --tokens 80000 Check the release
 ```
+
+## Queue, questions and renewal
+
+- `/go queue` lists saved tasks. `/go switch ID` selects one without running it. `/go prioritize ID` moves it first.
+- `/go answer TEXT` answers a pending question. `/go pick N` chooses a numbered option. Both resume the task.
+- `/go renew` grants a fresh AUTO window when the remaining budget cannot cover the next call. It resumes a
+  budget-limited task but preserves independent stops. Explicit lifetime limits and accumulated usage remain.
+- `/go status` shows cached and uncached input, output and available transport metrics. Cached tokens still count.
+- Running or resuming work may incur charges. Use `/go confirm` only after reviewing a reported result.
 
 ## Direct requests / Управление обычными фразами
 

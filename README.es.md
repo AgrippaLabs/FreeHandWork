@@ -5,19 +5,15 @@
 
 ![FreeHandWork](docs/assets/fhw.svg)
 
-**[Descargar ZIP estable](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
-
-[0.1.6 · Windows Community Preview](docs/releases/0.1.6-fhw.1.md)
-
-[`/go` · Task mode](docs/go.md)
-
-[Actualizaciones y reversión · Windows CLI](docs/updates.md)
-
 **Una versión comunitaria para Windows con PowerShell nativo, sin WSL ni Git Bash.**
 
 [Microsoft FreeHand](https://github.com/microsoft/FreeHand) · Windows: PowerShell · Linux / macOS: Bash
 
 ConPTY para la terminal web, texto Unicode y control de procesos con Job Objects.
+
+**[Descargar ZIP estable](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
+
+[v0.1.6-fhw.4 · Windows Community Preview](docs/releases/0.1.6-fhw.4.md)
 
 > Elige ZIP o instalación con actualizaciones, no ambas. WinGet ofrece instalar lo que falta: `y` acepta, Enter cancela.
 
@@ -50,6 +46,26 @@ No es una distribución oficial de Microsoft. El paquete freehand-ai de PyPI ins
 [Instalar y quitar](docs/windows.md) · [Arquitectura](docs/fhw.md) ·
 [Pruebas locales (Windows 10)](docs/windows10-validation.md) ·
 [Desktop (Node 22.12+)](desktop/README.md) · [MIT](LICENSE)
+
+## `/go 2.2` · Intelligent AUTO
+
+`/go Comprueba la compilación`
+
+<table>
+<tr>
+<td width="50%"><strong>Elegir tarea</strong><br><code>/go queue</code></td>
+<td width="50%"><strong>Responder</strong><br><code>/go answer …</code></td>
+</tr>
+<tr>
+<td width="50%"><strong>Ajustar límites</strong><br><code>/go budget</code></td>
+<td width="50%"><strong>Revisar el resultado</strong><br><code>/go status</code></td>
+</tr>
+</table>
+
+Rama de desarrollo. Iniciar o reanudar una tarea puede generar cargos.
+[Guía](docs/go.md) · `/go pause` · `/go resume` · `/go renew`
+
+[Actualizaciones y reversión · Windows CLI](docs/updates.md)
 
 ## Actualizaciones y reversión
 

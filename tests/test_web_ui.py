@@ -216,7 +216,9 @@ def test_palette_keyboard_groups_search_race_and_no_model_command(page):
 
 
 def test_model_favorites_keep_effort_and_custom_names(page):
-    page.eval("view.models=['alpha','beta','gamma']; prefetchModels=async()=>{}; chooseModel('beta')")
+    # Replacing prefetchModels alone cannot invalidate discovery already started by the welcome page.
+    page.eval("view.modelsLoading=null; prefetchModels=async()=>{}; "
+              "view.models=['alpha','beta','gamma']; chooseModel('beta')")
     page.eval("pickModelAndEffort()")
     assert page.eval("!document.querySelector('.model-heading')")
     assert page.eval("document.querySelector('.model-list button').title") == "alpha"
