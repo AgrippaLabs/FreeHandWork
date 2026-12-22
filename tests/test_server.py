@@ -1048,7 +1048,8 @@ def test_cli_cannot_delete_a_web_session_with_a_pending_checkpoint(project, monk
         srv.close()
         assert c._last_snap.wait(5)
     assert len(c.snaps.entries()) == 2
-    assert subprocess.run(cmd, capture_output=True, timeout=10).returncode == 0
+    removed = subprocess.run(cmd, capture_output=True, timeout=10)
+    assert removed.returncode == 0, removed.stderr.decode(errors='replace')
     assert not c.dir.exists() and not trace.exists()
 
 

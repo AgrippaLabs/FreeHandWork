@@ -116,3 +116,35 @@ def test_removing_a_session_without_confirmation_keeps_it(tmp_path, monkeypatch,
     assert cli.main(["sessions", "rm", d.name]) == 1
     assert "nothing was deleted" in capsys.readouterr().err
     assert d.is_dir()
+
+
+def test_session_detached_before_unlock_and_removed_after(tmp_path, monkeypatch):
+    import contextlib
+    from unittest.mock import Mock
+    from freehand import cli, session, safepath
+
+    d = session.create(tmp_path, interactive=True)
+    locked, remove = session.locked, safepath.remove
+    events = []
+
+    @contextlib.contextmanager
+    def guard(path):
+        with locked(path):
+            yield
+            assert not path.exists()
+        events.append('unlocked')
+
+    def check(root, path):
+        if root == session.sessions_dir():
+            assert (path / d.name / 'session.json').is_file()
+            events.append('remove')
+        remove(root, path)
+
+    platform = Mock(wraps=cli.os)
+    platform.name = 'posix'
+    monkeypatch.setattr(cli, 'os', platform)
+    monkeypatch.setattr(session, 'locked', guard)
+    monkeypatch.setattr(safepath, 'remove', check)
+    assert cli.main(['sessions', 'rm', d.name, '-y']) == 0
+    assert events == ['unlocked', 'remove']
+    assert not list(d.parent.glob('.removing-*'))

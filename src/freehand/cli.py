@@ -747,11 +747,25 @@ def cmd_sessions(args: argparse.Namespace) -> int:
                 return 1
         from freehand.runtime import calltrace
         try:
+            root = session.sessions_dir()
             with session.locked(d):
-                safepath.remove(session.sessions_dir(), d)
-                trace = calltrace.trace_dir(d)
-                with contextlib.suppress(OSError):
-                    safepath.remove(trace.parent, trace)
+                if os.name == 'nt':
+                    safepath.remove(root, d)
+                else:
+                    # POSIX keeps both open lock files inside .state. Detach under lock, then close
+                    # the descriptors before unlinking, including on filesystems deferring unlink.
+                    source = safepath.check_within(root, d)
+                    staging = Path(tempfile.mkdtemp(prefix='.removing-', dir=root))
+                    try:
+                        source.rename(staging / d.name)
+                    except OSError:
+                        staging.rmdir()
+                        raise
+            if os.name != 'nt':
+                safepath.remove(root, staging)
+            trace = calltrace.trace_dir(d)
+            with contextlib.suppress(OSError):
+                safepath.remove(trace.parent, trace)
         except (OSError, RuntimeError) as exc:
             print(exc, file=sys.stderr)
             return 1
