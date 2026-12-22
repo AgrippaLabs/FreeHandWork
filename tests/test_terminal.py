@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 from prompt_toolkit.data_structures import Size
 from prompt_toolkit.history import InMemoryHistory
-from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.input import DummyInput, create_pipe_input
 from prompt_toolkit.output import DummyOutput
 from prompt_toolkit.output.plain_text import PlainTextOutput
 from prompt_toolkit.utils import get_cwidth
@@ -268,12 +268,12 @@ def test_the_activity_line_names_the_running_command_and_times_it(tmp_path, monk
 
 
 # ---- the input area ---------------------------------------------------------------------------------------------- #
-def input_area(columns, footer, busy=False, commands=None):
+def input_area(columns, footer, busy=False, commands=None, *, source=None):
     host = SimpleNamespace(busy=busy, palette=DARK, footer_parts=lambda: footer, activity=lambda: [],
                            interrupt=lambda: None, on_paste=lambda d: d, paste_image=lambda: None,
                            expand_last=lambda: None)
     return tui.InputArea(host, commands=commands or {}, files=None, history=InMemoryHistory(),
-                         style=style.pt_style(DARK), input=create_pipe_input().__enter__(), output=Sized(columns))
+                         style=style.pt_style(DARK), input=source or DummyInput(), output=Sized(columns))
 
 
 def test_the_footer_gives_up_the_least_important_first_as_the_terminal_narrows():
@@ -786,6 +786,7 @@ def test_cursor_movement_invalidates_slash_completion():
 
 def test_enter_and_tab_after_home_do_not_accept_stale_command():
     for key in ("", "\t"):
-        area = input_area(100, ("model", None, ""), commands={"/diff": "Show changes"})
-        area.app.input.send_text("/di\x1b[H" + key + "\r")
-        assert area.read().strip() == "/di"
+        with create_pipe_input() as pipe:
+            area = input_area(100, ("model", None, ""), commands={"/diff": "Show changes"}, source=pipe)
+            pipe.send_text("/di\x1b[H" + key + "\r")
+            assert area.read().strip() == "/di"
