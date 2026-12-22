@@ -777,6 +777,8 @@ class Agent:
     @property
     def tools(self) -> list[dict[str, Any]]:
         tools = tool_specs(self.user, interactive=self._interactive)
+        if self._interactive and getattr(self, 'go_control', None):
+            tools.append(self.go_control.spec)
         if getattr(self, '_task_spec', None):
             tools.append(self._task_spec)
         return tools
@@ -1828,6 +1830,7 @@ class Agent:
         KeyboardInterrupt goes on to the caller."""
         with self._session_lock():
             saved_prompt = None
+            control = getattr(self, 'go_control', None) if interactive else None
             try:
                 self.sync()                 # first, so that a stop before the turn began tidies the session as it is
                 if clear_cancel:
@@ -1845,7 +1848,12 @@ class Agent:
                 self.journal("user", text=text, images=len(images or []))
                 self.meta["status"] = "running"
                 self.save_transcript()
-                status, summary = self.run_turn(interactive=interactive, task=task)
+                before_turn = self.prompt
+                try:
+                    status, summary = self.run_turn(interactive=interactive, task=task)
+                finally:
+                    if control and task is None and control.run is not None:
+                        task, saved_prompt = control.run, before_turn
                 if task is not None and status == "stopped_usage_limit":
                     task.status = "usage_limited"
                 elif task is not None and status in ("stopped_max_cost", "stopped_max_turns"):
@@ -2049,7 +2057,9 @@ class Agent:
                 self.journal("assistant", text=reply)
             if resp.get("input_transformations"):        # Anthropic: thinking blocks the API dropped (e.g. after edits)
                 self.journal("input_transformations", entries=resp["input_transformations"])
-            event_batch = task is not None and any(c.get('name') == 'task_event' for c in calls)
+            control = getattr(self, 'go_control', None) if interactive else None
+            control_batch = control and any(c.get('name') == 'go_control' for c in calls)
+            event_batch = not control_batch and task is not None and any(c.get('name') == 'task_event' for c in calls)
             if event_batch and (len(calls) != 1 or resp.get('status') == 'incomplete'):
                 task.event(None)
             for k, call in enumerate(calls, 1):
@@ -2061,7 +2071,25 @@ class Agent:
                     args, result = {}, f"{name}: arguments are not valid JSON ({exc})"
                 else:
                     result = call.get("invalid") or invalid_arguments(name, args)
-                if event_batch:
+                outcome = 'error'
+                if control_batch:
+                    if len(calls) != 1 or resp.get('status') == 'incomplete' or result:
+                        result = control.stop = 'Invalid go_control batch. Nothing executed.'
+                    else:
+                        try:
+                            result = control.invoke(self, args)
+                            outcome = 'queued' if result.startswith('queued: ') else 'success'
+                        except ValueError as exc:
+                            result = control.stop = str(exc)
+                        if task is None and control.run is not None:
+                            task = control.run
+                            self._task_spec = task.event_spec
+                            self._task_guard = task.authorize
+                            self.prompt += task.instructions
+                            if not task.authorize(self.provider.name, self.meta['auth']):
+                                result = control.stop = task.data['reason']
+                                outcome = 'blocked'
+                elif event_batch:
                     result = task.event_stop or task.event(args if not result else None)
                 m["tool_calls"] += 1
                 self.journal("tool_call", tool=name, args=json.dumps(args, ensure_ascii=False))   # whole: replay and traces need it
@@ -2080,7 +2108,8 @@ class Agent:
                         result = f"{name}: the tool call failed ({exc.__class__.__name__}: {exc})"
                         self.journal("tool_error", tool=name, error=result[:3000])
                 self.items.append(self.provider.tool_result(call.get("call_id"), result))
-                self.observe("tool_end", name=name, args=args, result=result)
+                display = f'[{outcome}] {result}' if control_batch else result
+                self.observe("tool_end", name=name, args=args, result=display)
             # The next disposable session imports the new tool output too. Keep this estimate out of billing.
             if calls and self.cfg.get("provider") == _providers.COPILOT:
                 self.context_est = m["last_context_tokens"] + _compaction.estimate(self.items[response_start:])
@@ -2091,6 +2120,8 @@ class Agent:
             self.save_transcript()
             self.save_meta()
             self.log(self.status_line()[10:] + f" | {len(calls)} tool calls | {len(self.items)} items")
+            if control_batch and control.stop:
+                return "replied", control.stop
             if event_batch and task.event_stop:
                 return ("replied" if interactive else "done"), task.event_stop
             # A reply cut off by the output limit is not the model's decision to stop: it gets another call.

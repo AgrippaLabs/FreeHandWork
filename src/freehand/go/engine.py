@@ -1,13 +1,15 @@
 """Explicit, session-local tasks for the interactive clients. Never start work on session load."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 from pathlib import Path
 import time
 from typing import Any
 import uuid
 
 from freehand.runtime.agent import SessionBusy, write_json
-from .budget import HELP, change_budget, exhausted, grant, new_task, reserve
+from .budget import HELP, change_budget, estimate, exhausted, grant, new_task, reserve, working_label
+from .budget import remaining_calls
 from .protocol import SPEC, parse
 from .lifecycle import TERMINAL, actions, transition
 from .storage import archive, history, load, save
@@ -25,7 +27,7 @@ class Conflict(ValueError):
     """The objective is safely staged; clients must not restore a duplicate draft."""
 
 
-def describe(data: dict[str, Any] | None, *, running: bool = False) -> str:
+def describe(data: dict[str, Any] | None, *, running: bool = False, limits_only: bool = False) -> str:
     if not data:
         return HELP
     status = data['status']
@@ -33,15 +35,19 @@ def describe(data: dict[str, Any] | None, *, running: bool = False) -> str:
         status = 'interrupted · paused · verify last action before /go resume'
     elif status == 'reported':
         status = 'model reported completion · /go confirm or /go resume'
-    if data.get('pending'):
+    if not limits_only and data.get('pending'):
         choice = '/go accept-next or ' if data['status'] == 'reported' else ''
         action = 'start-next' if data['status'] in TERMINAL else 'replace'
         status += f" · next: {data['pending']} · {choice}/go {action} or /go discard-next"
     reason = data.get('reason') or ''
-    if data.get('progress'):
+    if working_label(data):
+        reason += ' · ' + working_label(data)
+    if not limits_only and data.get('progress'):
         reason += ' · ' + data['progress']
-    if data.get('next_action'):
+    if not limits_only and data.get('next_action'):
         reason += ' · next action: ' + data['next_action']
+    if data.get('estimated_calls') is not None:
+        reason += f" · ~{data['estimated_calls']} calls left at current context"
     if data.get('usage_unknown'):
         reason += ' · usage unavailable; verify charges before /go cancel and starting a new task'
     if data.get('cost_known') and not data.get('usage_unknown'):
@@ -57,7 +63,7 @@ def describe(data: dict[str, Any] | None, *, running: bool = False) -> str:
             f" · {data['tokens']:,} tokens / {data['total_tokens'] or '-'} · {int(data['seconds'])}s"
             f" / {data['total_seconds'] or '-'}s · context {data.get('context', '?')}"
             f" · per run: {data['step_limit'] or 'auto'} steps, {data['token_limit'] or 'auto'} tokens"
-            f" · {data.get('source', 'source not set')} · {data['objective']}")
+            f" · {data.get('source', 'source not set')}" + ('' if limits_only else ' · ' + data['objective']))
 
 
 def create(arg):
@@ -65,7 +71,7 @@ def create(arg):
     return new_task(arg, defaults=read_settings().get('go', {}))
 
 
-def command(owner: Any, arg: str, start: Any) -> str:
+def command(owner: Any, arg: str, start: Any, *, locked: bool = False, replacement: str | None = None) -> str:
     """Both clients use the same commands; no text from history can start a task."""
     arg = arg.strip()
     run = getattr(owner, "go_run", None)
@@ -75,7 +81,7 @@ def command(owner: Any, arg: str, start: Any) -> str:
         if run is not None:
             return describe(run.data, running=True)
         current = load(owner.dir)
-        if current and current["status"] == "active" and not owner.busy:
+        if current and current["status"] == "active" and not owner.busy and not locked:
             try:
                 with owner.agent._session_lock():
                     current = load(owner.dir)
@@ -86,14 +92,14 @@ def command(owner: Any, arg: str, start: Any) -> str:
             except SessionBusy:
                 return describe(load(owner.dir), running=True)
         return describe(current)
-    if owner.busy:
+    if owner.busy and not locked:
         if arg == "pause" and run is not None:
             owner.interrupt()
             return "Pausing /go…"
         raise ValueError("Wait for the current turn to finish or stop it first.")
     path = owner.dir / ".state" / "go.json"
     try:
-        with owner.agent._session_lock():
+        with nullcontext() if locked else owner.agent._session_lock():
             if arg == "clear":
                 for name in ('last-good.json', 'legacy.json'):
                     (path.parent / 'go' / 'recovery' / name).unlink(missing_ok=True)
@@ -160,6 +166,12 @@ def command(owner: Any, arg: str, start: Any) -> str:
                 if exhausted(data):
                     raise ValueError(f'{exhausted(data)} exhausted. Change /go budget explicitly.')
             elif arg in ('accept-next', 'replace', 'start-next'):
+                if replacement is not None:
+                    if arg != 'replace' or not data or data['status'] in TERMINAL:
+                        raise ValueError('No unfinished task to replace.')
+                    if data.get('pending') and data['pending'] != replacement:
+                        raise ValueError('Different goal queued. Check /go status before replacing.')
+                    data['pending'] = replacement
                 if not data or not data.get('pending'):
                     raise ValueError('No pending objective.')
                 if (arg == 'start-next') != (data['status'] in TERMINAL):
@@ -193,12 +205,37 @@ def command(owner: Any, arg: str, start: Any) -> str:
 
 
 class Run:
-    instructions = INSTRUCTIONS
+    @property
+    def instructions(self):
+        d = self.data
+        if d['mode'] == 'manual':
+            return INSTRUCTIONS
+        remaining = ', '.join(f"{key}={max(0, int(d['total_' + key] - d[key]))}"
+                              for key in ('steps', 'tokens', 'seconds'))
+        return (INSTRUCTIONS + f"\nIntelligent {d['mode'].upper()}: at the start, assess the objective and manage "
+                "your own working budget. Estimate cumulative steps, tokens (including repeated context), active "
+                "seconds and a verification reserve_percent (1-50). Reuse and revise existing estimates on resume. "
+                "Include estimate in your first normal task.progress or task.continue event; do not spend a call "
+                "solely on planning. Adjust with progress as needs change. Never raise hard limits. "
+                f"Remaining at start: {remaining}. Used: steps={d['steps']}, tokens={d['tokens']}, "
+                f"seconds={int(d['seconds'])}. Context: {d.get('context', 'unknown')}. "
+                f"Per-run steps={d['step_limit'] or '-'}, tokens={d['token_limit'] or '-'}. "
+                f"Cost ceiling USD={d.get('max_usd', '-')}. {working_label(d)}\n")
+
     event_spec = SPEC
     event_stop = None
 
     def event(self, args):
         status = parse(args)
+        if status and 'estimate' in args:
+            try:
+                if status != 'active':
+                    raise ValueError('Estimates require progress.')
+                action = 'budget_adjust' if self.data.get('working') else 'budget_request'
+                estimate(self.data, action, args['estimate'])
+                self.until = self.data['steps']
+            except ValueError:
+                status = None
         if status is None:
             self.status = 'paused'
             self.data['reason'] = 'protocol_invalid'
@@ -211,7 +248,13 @@ class Run:
                 self.data['reason'] = args['event'] if status != 'reported' else None
                 self.event_stop = args['summary']
         self.persist()
-        return self.event_stop or 'Progress recorded.'
+        if self.event_stop:
+            return self.event_stop
+        label = working_label(self.data) or 'Progress recorded.'
+        calls = self.data.get('estimated_calls')
+        if calls is not None and calls <= 3:
+            label += f' ~{calls} calls left; preserve progress and report before the limit.'
+        return label
 
     def __init__(self, path: Path, data: dict[str, Any], expected: dict[str, Any] | None):
         self.expected = expected
@@ -244,6 +287,7 @@ class Run:
         transition(self.data, 'active')
         self.data.update(runs=self.data['runs'] + 1, run_id=uuid.uuid4().hex)
         self.until = self.data['steps']
+        self.account(agent)
         save(self.path, self.data)
 
     def persist(self):
@@ -286,14 +330,18 @@ class Run:
         d['cost_known'] = self.initial.get('cost_known', True) and agent.meta.get('cost_known', False)
         d['seconds'] = self.initial['seconds'] + time.monotonic() - self.started
         window = int(agent.cfg.get('context_window') or 0)
-        used = agent.context_est or agent.meta.get('last_context_tokens') or 0
+        used = getattr(agent, 'context_est', None) or agent.meta.get('last_context_tokens') or 0
         self.full = bool(window and used >= window)
+        d['estimated_calls'] = remaining_calls(d, used)
+        self.context_used = used
         if window:
             percent = used * 100 / window
             level = ' warning' if percent >= d.get('warning', 80) else ''
             if percent >= d.get('critical', 90):
                 level = ' critical'
             d['context'] = f'~{percent:.0f}%' + level
+            if level:
+                d['context'] += '; consider shortening history before continuing'
         else:
             d.pop('context', None)
 
@@ -317,8 +365,11 @@ class Run:
             reason = 'cost_unknown'
         if d.get('usage_unknown') and (d['total_tokens'] or d['token_limit'] or d.get('max_usd')):
             reason = 'usage_unknown'
-        if reserve(d) and d['total_tokens'] and d['tokens'] + (agent.context_est or 0) > d['total_tokens']:
+        forecast = max(self.context_used, d['tokens'] / max(1, d['steps']))
+        if not reason and d['total_tokens'] and d['tokens'] + forecast > d['total_tokens']:
             reason = 'insufficient_budget_for_context'
+        if d['token_limit'] and d['tokens'] - self.initial['tokens'] + forecast > d['token_limit']:
+            reason = reason or 'token_limit'
         for counter, limit in [('steps', 'step_limit'), ('tokens', 'token_limit')]:
             if d[limit] and d[counter] - self.initial[counter] >= d[limit]:
                 reason = reason or limit
@@ -326,7 +377,7 @@ class Run:
             self.status = 'budget_limited' if reason else 'context_limited'
             d['reason'] = reason or 'context_limit'
             return False
-        if self.until <= d['steps']:
+        if d.get('working') or self.until <= d['steps']:
             self.until = d['steps'] + (d['step_limit'] if d['mode'] == 'manual' else grant(d))
             d['grant_until'] = min(self.until, d['total_steps'] or self.until)
         d['steps'] += 1
@@ -353,8 +404,11 @@ class Run:
 def compact(data):
     cap = data['total_tokens']
     used = f"{data['tokens'] / cap:.0%}" if cap else f"{data['tokens']:,} tokens"
+    soft = ' · ' + working_label(data) if working_label(data) else ''
+    if data.get('estimated_calls') is not None:
+        soft += f" · ~{data['estimated_calls']} calls left"
     return (f"/go {data['mode'].upper()} · {data['steps']} steps · budget {used}"
-            f" · context {data.get('context', '?')} · {int(data['seconds'])}s")
+            f" · context {data.get('context', '?')} · {int(data['seconds'])}s{soft}")
 
 
 def card(owner):

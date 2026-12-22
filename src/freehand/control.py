@@ -893,11 +893,14 @@ class Controller:
 
         try:
             try:
+                self.agent.go_control = go.Control(self)
                 task = self.go_run
                 options = {"task": task} if task is not None else {}
                 status, summary = self.agent.submit(text, [p for p in parts if p], clear_cancel=False,
                                                     on_cancel=stopped, **options)
             finally:
+                task = self.go_run
+                self.agent.go_control = None
                 self.go_run = None
         except (Cancelled, KeyboardInterrupt):
             self._said = ""
