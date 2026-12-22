@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from freehand.runtime.agent import write_json
-from .budget import PROFILES
+from .budget import DIMENSIONS, PROFILES
 from .lifecycle import STATUSES, transition
 
 
@@ -44,6 +44,15 @@ def validate(data):
             or (not data.get('migrated') and not all(data[k] for k in
                                                      ('total_steps', 'total_seconds', 'total_tokens')))):
         raise ValueError('Invalid task limits. Check /go recover or /go clear.')
+    if 'working' in data:
+        w = data['working']
+        if (not isinstance(w, dict) or set(w) != set(DIMENSIONS) | {'reserve_percent'}
+                or data['mode'] == 'manual' or any(type(v) is not int or v < 1 for v in w.values())
+                or w['reserve_percent'] > 50 or any(w[k] > (data[cap] or 0) for k, cap in DIMENSIONS.items())):
+            raise ValueError('Invalid working budget. Check /go recover.')
+    if (type(data.get('estimate_updates', 0)) is not int or not isinstance(data.get('estimate_log', []), list)
+            or len(data.get('estimate_log', [])) > 8):
+        raise ValueError('Invalid budget history.')
     return data
 
 

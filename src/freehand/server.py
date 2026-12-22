@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from freehand import (__version__, attachments, connections, export, go, mcp, modelicons, session, ui, usercommands,
+from freehand import (__version__, attachments, connections, export, mcp, modelicons, session, ui, usercommands,
                       workbench)
 from freehand.control import IMAGES_MAX, ControlError, Controller, history
 from freehand.html_preview import HTML_FILES, HTMLPreviews
@@ -1219,12 +1219,8 @@ class Handler(BaseHTTPRequestHandler):
                 url = hub.html_previews.url(path) if action == "browser" and path.suffix.lower() in HTML_FILES else ""
                 linked_file_action(path, action, browser_url=url, editor=str(data.get("editor", "code")))
                 return {"ok": True}
-            natural = None
-            if action == 'message' and data.get('direct_task_input') is True and not (
-                    data.get('images') or data.get('pictures') or data.get('mode') == 'queue'):
-                natural = go.intent(str(data.get('text') or ''))
-            if action == 'go' or natural:
-                message = c.task_command(natural or str(data.get('arg') or ''))
+            if action == 'go':
+                message = c.task_command(str(data.get('arg') or ''))
                 return {"result": "started" if not message else "task", "message": message}
             if action == "message":
                 images = []

@@ -7,9 +7,9 @@
 
 **[Download stable ZIP](https://github.com/AgrippaLabs/FreeHandWork/archive/refs/heads/fhw-stable.zip)**
 
-[v0.1.6-fhw.3 · Windows Community Preview](docs/releases/0.1.6-fhw.3.md)
+[v0.1.6-fhw.4 · Windows Community Preview](docs/releases/0.1.6-fhw.4.md)
 
-### `/go 2.0` · Stable channel
+### `/go 2.1` · Intelligent AUTO
 
 Start a task in the terminal or Web with `/go Check the build and fix failing tests` or simply type:
 
@@ -20,7 +20,11 @@ Start a task in the terminal or Web with `/go Check the build and fix failing te
 New tasks use **AUTO / Balanced** (120 steps, 750,000 reported tokens, 2 hours of active work).
 Use `/go budget` or “Покажи бюджет задачи”, `/go pause`, `/go resume` and `/go confirm` after reviewing the result.
 Resuming may incur charges. [Profiles, direct requests and recovery](docs/go.md).
-The stable channel and `v0.1.6-fhw.3` include `/go 2.0`.
+
+**Intelligent AUTO** estimates steps, tokens and active time, reserving part of the budget for verification.
+The model can revise its estimate but cannot raise hard limits on its own. Ask “How much budget is left?”
+or “Pause this task”. Natural-language requests use the model and can incur charges. Use slash commands
+for direct local control.
 
 #### `/go` commands
 

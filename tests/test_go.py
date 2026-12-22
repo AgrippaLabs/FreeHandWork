@@ -55,6 +55,10 @@ def test_budget_resume_edit_and_clear(tmp_path, flag):
         assert len(srv.requests) == 1 and go.load(a.h)["status"] == "budget_limited"
         with pytest.raises(ValueError):
             launch(app, "another task")
+        if flag == "--tokens 1":
+            assert launch(owner(a), "resume")[0] == "stopped_task_budget"
+            assert len(srv.requests) == 1
+            go.command(app, "budget --tokens 100000", None)
         assert launch(owner(a), "resume")[0] == "replied"
         assert "blocked" in go.command(app, "status", None)
         assert "updated" in go.command(app, "edit updated", None)

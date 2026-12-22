@@ -1635,8 +1635,9 @@ def test_go_pause_during_request_and_explicit_resume(tmp_path, client):
         srv.close()
 
 
-def test_go_direct_input_is_local_not_an_assistant_command(tmp_path, client):
-    srv = FakeResponses([[say('Verified\n[go:complete]')]])
+def test_go_model_control_from_web(tmp_path, client):
+    srv = FakeResponses([[call('go_control', 1, action='start', argument='check build')],
+                         [say('Verified\n[go:complete]')]])
     try:
         session.save_setting('api_base', srv.url)
         session.save_setting('session_titles', 'off')
@@ -1644,13 +1645,13 @@ def test_go_direct_input_is_local_not_an_assistant_command(tmp_path, client):
         _, made = client.request('/api/sessions', {})
         sid = made['id']
         path = f'/api/sessions/{sid}/message'
-        post = lambda text: client.request(path, {'text': text, 'direct_task_input': True})
+        post = lambda text: client.request(path, {'text': text})
         assert post('Запусти режим go и проверь сборку')[1]['result'] == 'started'
         c = client.hub.controller(sid)
         wait_until(lambda: not c.busy, what='task report')
         assert 'confirm' in c.state()['go']['actions']
-        assert 'AUTO' in post('Покажи бюджет задачи')[1]['message']
-        assert len(srv.requests) == 1
+        assert 'AUTO' in c.state()['go']['title']
+        assert len(srv.requests) == 2
         assert srv.requests[0]['input'][0]['content'][0]['text'].endswith('проверь сборку')
     finally:
         srv.close()

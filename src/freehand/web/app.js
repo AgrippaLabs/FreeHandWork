@@ -4488,7 +4488,6 @@ async function send(mode = "steer") {
   notice("");
   hidePopup();
   if (text.startsWith("!")) return runShell(text);
-  const directTaskInput = !/^\s/.test(input.value) && !view.images.length && !view.files.length;
   const task = /^\/go(?:\s|$)/.test(input.value);
   if (task && !view.session && /^\/go(?:\s+(?:status|clear|pause|resume|confirm|edit(?:\s.*)?))?$/s.test(text)) {
     notice("No task in this conversation. Use /go <task> to start one.");
@@ -4568,7 +4567,6 @@ async function send(mode = "steer") {
     log.querySelector(".welcome")?.remove();
     view.sentPics = images.length ? images.map((i) => i.url) : null;
     const body = { mode, text: withFiles(text, files), images: images.map(({ name, data }) => ({ name, data })) };
-    if (directTaskInput) body.direct_task_input = true;
     const sentSession = view.session, sentState = view.state;
     const { result, message } = task ? await api(at("go"), { arg: text.slice(3).trim() })
       : await api(at("message"), body);

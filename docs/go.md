@@ -1,7 +1,7 @@
-# /go 2.0 — persistent tasks (stable channel)
+# /go 2.1 — persistent tasks
 
 Start a goal in the terminal, Web or Desktop. A goal can include acceptance criteria on additional lines.
-These defaults apply to new tasks on `fhw-stable` and in `v0.1.6-fhw.3`.
+These defaults apply to new tasks. The model controls described below require a build with `go_control`.
 
 ```text
 /go Run the failing tests, fix the regression and verify the result.
@@ -12,8 +12,9 @@ These defaults apply to new tasks on `fhw-stable` and in `v0.1.6-fhw.3`.
 
 ## Direct requests / Управление обычными фразами
 
-The clients recognize these requests locally, before contacting the model. This is a fixed set of phrases, not
-an intent classifier. The first example starts a task; the others require an existing task.
+There is no phrase matching. In interactive clients the model may use `go_control` for a specific user request
+in any language. The following are examples, not keywords. Asking the model uses a model request and may incur
+charges. For deterministic local actions such as inspecting a budget or accepting a report, use slash commands.
 
 | Русский | English | Equivalent |
 |---|---|---|
@@ -23,9 +24,21 @@ an intent classifier. The first example starts a task; the others require an exi
 | Покажи бюджет задачи | Show task budget | `/go budget` |
 | Покажи статус задачи | Show task status | `/go status` |
 
-Use a leading space to send a literal message. Do not attach files or queue a direct request. Only direct input
-is recognized. Neither a model reply nor a tool result can issue user commands. A plain “продолжай” is not a command.
-Use `/go -- pause` to start a task literally named `pause`. Natural-language objectives never set budget flags.
+The tool shares the slash-command handler, including task replacement, history and budget settings. Changes to a
+running task require pausing first. Use the stop button or `/go pause` for immediate interruption; a model cannot
+process a new instruction while waiting on a request. Use `/go -- pause` for a goal literally named `pause`.
+The model gets short budget and archive summaries; status, resume and individual archive entries retain full goals.
+
+## Intelligent AUTO 2.1
+
+At startup AUTO and HYBRID ask the model to estimate the goal and manage its own working budget.
+The first normal progress event carries the estimate without a planning-only turn.
+The model may also use `budget_request`, `budget_adjust` and `budget_reserve` through `go_control` while active.
+Estimates cover cumulative steps, tokens and active seconds, with a verification reserve. They guide grant size,
+not permission to spend. The hard profile and user limits still apply. MANUAL keeps fixed limits.
+The terminal and Web show soft estimates separately from usage. The last eight estimates persist across resumes.
+If no estimate is supplied the existing allocator applies. Long cached prompts still count as input: the displayed
+remaining calls are approximate. Work pauses if the estimated context alone exceeds the remaining token allowance.
 
 ## Budget
 
@@ -86,7 +99,7 @@ Optional user settings in the existing FreeHand settings file (not a project fil
 Only an active task exposes `task_event` to the model. A single event can report progress, request continuation,
 report completion, block or pause on error. Invalid or mixed batches pause without executing commands in the batch.
 The last-line markers `[go:continue]`, `[go:complete]` and `[go:blocked]` remain supported. An unmarked final reply
-pauses. Only the user can accept results or raise limits.
+pauses. Request acceptance or a higher limit explicitly; neither is part of automatic continuation.
 
 If the provider or credential **type** changes, the next request is blocked. Review the change and use
 `/go accept-source`, then `/go resume` only if intended. This does not distinguish accounts of the same type.

@@ -81,6 +81,7 @@ def new_task(arg, previous=None, *, defaults=None):
         options.setdefault('--budget', defaults.get('budget_mode', 'auto'))
     configure(d, options)
     if previous:
+        d.pop('working', None)
         from .lifecycle import transition
         transition(d, 'paused')
         for key in ('progress', 'next_action', 'requested_source'):
@@ -100,6 +101,11 @@ def change_budget(d, arg):
         raise ValueError(HELP)
     options.update(zip(parts[::2], parts[1::2]))
     configure(d, options)
+    if d['mode'] == 'manual':
+        d.pop('working', None)
+    elif d.get('working'):
+        for key, limit in DIMENSIONS.items():
+            d['working'][key] = min(d['working'][key], d[limit])
 
 
 def exhausted(d):
@@ -113,6 +119,16 @@ def exhausted(d):
 
 def grant(d):
     width = PROFILES[d['profile']][0]
+    w = d.get('working') if d['mode'] != 'manual' else None
+    if w:
+        for key in DIMENSIONS:
+            remaining = w[key] - d[key]
+            if remaining <= w[key] * w['reserve_percent'] / 100:
+                return 1
+            average = d[key] / max(1, d['steps'])
+            if average:
+                width = min(width, max(1, int(remaining / average)))
+        width = min(width, w['steps'] - d['steps'])
     for key, limit in [('steps', 'total_steps'), ('tokens', 'total_tokens'), ('seconds', 'total_seconds')]:
         if not d[limit]:
             continue
@@ -134,3 +150,54 @@ def reserve(d):
     return any(d.get(limit) and d.get(key, 0) >= d[limit] * fraction for key, limit in
                [('steps', 'total_steps'), ('tokens', 'total_tokens'), ('seconds', 'total_seconds'),
                 ('cost_usd', 'max_usd')])
+
+
+# Working estimates are cumulative targets, not authorization to spend past a configured ceiling.
+DIMENSIONS = {'steps': 'total_steps', 'tokens': 'total_tokens', 'seconds': 'total_seconds'}
+
+
+def estimate(data, action, values):
+    if data['mode'] == 'manual':
+        raise ValueError('Manual budget is fixed.')
+    if action not in ('budget_request', 'budget_adjust', 'budget_reserve') or not isinstance(values, dict):
+        raise ValueError('Invalid estimate action or object.')
+    old = data.get('working', {})
+    if (action == 'budget_request') == bool(old):
+        raise ValueError('Request once, then adjust.')
+    if action == 'budget_reserve' and set(values) != {'reserve_percent'}:
+        raise ValueError('Expected reserve_percent only.')
+    if not values or set(values) - (set(DIMENSIONS) | {'reserve_percent'}):
+        raise ValueError('Unknown working limit.')
+    proposed = dict(old)
+    for key, value in values.items():
+        if type(value) is not int or not 1 <= value <= (50 if key == 'reserve_percent' else 10**9):
+            raise ValueError('Expected positive integers, reserve 1 to 50%.')
+        if key in DIMENSIONS:
+            cap = data.get(DIMENSIONS[key])
+            if not cap or value > cap:
+                raise ValueError('Working estimate exceeds hard limit: ' + key)
+        proposed[key] = value
+    if not set(DIMENSIONS) <= proposed.keys():
+        raise ValueError('Set steps, tokens and seconds on the first request.')
+    proposed.setdefault('reserve_percent', data.get('reserve_percent', 10))
+    data['working'] = proposed
+    data['estimate_updates'] = data.get('estimate_updates', 0) + 1
+    data['estimate_log'] = (data.get('estimate_log', []) + [dict(proposed, at_step=data['steps'])])[-8:]
+
+
+def working_label(d):
+    w = d.get('working')
+    if not w or d['mode'] == 'manual':
+        return ''
+    fraction = max(d[key] / w[key] for key in DIMENSIONS)
+    phase = 'review estimate' if fraction >= 1 else 'reserve' if fraction >= 1 - w['reserve_percent'] / 100 else 'work'
+    return (f"soft {w['steps']} steps/{w['tokens']} tokens/{w['seconds']}s · reserve {w['reserve_percent']}%"
+            f" · {phase}")
+
+
+def remaining_calls(data, context):
+    """Estimate using total input (including cached tokens), not the monetary cost."""
+    if not data.get('total_tokens') or not context or context <= 0:
+        return None
+    cost = max(context, data['tokens'] / max(1, data['steps']))
+    return max(0, int((data['total_tokens'] - data['tokens']) / cost))
